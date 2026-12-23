@@ -41,10 +41,16 @@ local LOOKS = {
 	strike = { "blade", 1 },
 	shot = { "dot", 2 },
 	bolt = { "dot", 4 },
+	totem = { "totem", -4, 34 },
+	wet = { "drop", 0, 11, { 0.4, 0.75, 1 } },
 	blade = { "blade", 3, 34, { 0.95, 0.95, 1 } },
 }
+for id, spell in pairs(Spells) do
+	if spell.look then LOOKS["of " .. id] = { spell.look, 3, 24, spell.color } end
+end
 for id, mob in pairs(game.StarswarmMobs) do LOOKS[id] = { mob.look, -3, mob.size, mob.color } end
 for id, boss in pairs(game.StarswarmBosses) do LOOKS[id] = { boss.look, -1, boss.size, boss.color } end
+local WATER = { 0.35, 0.7, 1 }
 local WARNING = { 1, 0.35, 0.35 }
 local GOLD, GREEN = { 1, 0.82, 0.4 }, { 0.5, 0.88, 0.54 }
 local CARD, CARD_GAP = 178, 9 -- a pick's width, and the space between two
@@ -67,6 +73,11 @@ local WORDS = {
 	for_slowed = { L["Slows for"], L["%.1f s"] },
 	for_bleeding = { L["Bleeds for"], L["%.1f s"] },
 	for_burning = { L["Burns for"], L["%.1f s"] },
+	for_wet = { L["Wet for"], L["%.1f s"] },
+	beat = { L["Shoots every"], L["%.2f s"] },
+	fuse = { L["Goes off after"], L["%.1f s"] },
+	stream = { L["Heals a second"], "%.0f" },
+	wolf = { L["With none close"], L["+%.0f%% more"] },
 	lasts = { L["Lasts"], L["%.1f s"] },
 	pull = { L["Gem reach"], "%d" },
 	speed = { L["Speed"], "+%.0f%%" },
@@ -272,20 +283,71 @@ local function drawEnemy(e)
 		end
 	end
 	if e.fire then draw("flame", e.x + 5, e.y - Engine.ENEMIES[e.kind].r - 4) end
+	if e.wet then draw("wet", e.x - 6, e.y - Engine.ENEMIES[e.kind].r - 5) end
 	if e.markLeft > 0 then draw("drop", e.x, e.y - Engine.ENEMIES[e.kind].r - 6) end
 end
 
-local function drawBlade(x, y, angle) draw("blade", x, y):SetRotation(-angle) end
+local function drawBlade(x, y, angle, id)
+	if Spells[id].look then draw("of " .. id, x, y) else draw("blade", x, y):SetRotation(-angle) end
+end
 
--- id: the spell whose colour it has; none for what a boss does.
+-- id: the spell whose colour it has, or a colour; none for what a boss does.
 local function drawSpell(look, x, y, size, id, alpha)
-	local tex, c = draw(look, x, y), id and Spells[id].color or WARNING
+	local tex, c = draw(look, x, y), type(id) == "table" and id or id and Spells[id].color or WARNING
 	tex:SetSize(size * 2, size * 2)
 	tex:SetVertexColor(c[1], c[2], c[3], alpha)
 	return tex
 end
 
+-- Lightning from one place to another: three crooked lines, made as they are needed and used again.
+local arcs = { used = 0 }
+local function drawArc(fx)
+	local c = Spells[fx.spell].color
+	local dx, dy = fx.toX - fx.x, fx.toY - fx.y
+	local x, y = fx.x, fx.y
+	for n = 1, 3 do
+		-- Off the straight line by up to a seventh, another way each tenth of its time.
+		local off = n < 3 and ((math.floor(fx.age * 10) * 7 + n * 5 + math.floor(fx.toX)) % 9 - 4) / 28 or 0
+		local toX, toY = fx.x + dx * n / 3 - dy * off, fx.y + dy * n / 3 + dx * off
+		arcs.used = arcs.used + 1
+		local line = arcs[arcs.used]
+		if not line then
+			line = frame.Field:CreateLine(nil, "ARTWORK", nil, 6)
+			line:SetThickness(3)
+			arcs[arcs.used] = line
+		end
+		line:SetColorTexture(c[1], c[2], c[3], 1 - fx.age)
+		line:SetStartPoint("TOPLEFT", frame.Field, x, -y)
+		line:SetEndPoint("TOPLEFT", frame.Field, toX, -toY)
+		line:Show()
+		x, y = toX, toY
+	end
+end
+
+local function drawTotem(x, y, color)
+	draw("totem", x, y):SetVertexColor(color[1], color[2], color[3])
+end
+
+local function drawTotems()
+	local stream = run.stream
+	if stream then
+		drawSpell("zone", stream.x, stream.y, Engine.STREAM_SIZE, WATER, math.min(1, stream.left) * 0.45)
+		drawTotem(stream.x, stream.y, WATER)
+	end
+	for _, t in ipairs(run.totems or {}) do
+		local spell = Spells[t.spell]
+		if spell.extra == "blast" then
+			-- Where it will go off, filling up.
+			local size = Engine.SizeOf(run, t.spell)
+			drawSpell("zone", t.x, t.y, size, t.spell, 0.35)
+			drawSpell("ring", t.x, t.y, size * math.max(0.1, 1 - t.left / spell.lasts), t.spell, 0.5)
+		end
+		drawTotem(t.x, t.y, spell.color)
+	end
+end
+
 local function drawArena()
+	drawTotems()
 	for _, z in ipairs(run.zones) do
 		local size = Engine.SizeOf(run, z.spell)
 		drawSpell("zone", z.x, z.y, size, z.spell, math.min(1, z.left * 2) * 0.7)
@@ -305,6 +367,8 @@ local function drawArena()
 				local angle, far = n * math.pi / 4 + 0.3, fx.size * fx.age
 				draw("shard", fx.x + math.cos(angle) * far, fx.y + math.sin(angle) * far)
 			end
+		elseif fx.shape == "arc" then
+			drawArc(fx)
 		elseif fx.shape == "fan" then
 			drawSpell("fan", fx.x, fx.y, fx.size, fx.spell, 1 - fx.age):SetRotation(-fx.angle)
 		else
@@ -352,7 +416,10 @@ local function render()
 	for _, pool in pairs(sprites) do
 		pool.before, pool.used = pool.used, 0
 	end
+	local shown = arcs.used
+	arcs.used = 0
 	drawArena()
+	for i = arcs.used + 1, shown do arcs[i]:Hide() end
 	for _, pool in pairs(sprites) do
 		for i = pool.used + 1, pool.before do pool[i]:Hide() end
 	end

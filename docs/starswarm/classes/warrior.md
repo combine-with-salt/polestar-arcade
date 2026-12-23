@@ -83,7 +83,7 @@ In the data: leaves enemies slowed by 30%; a bleeding enemy heals the player.
 
 **Rank 5, Rupture:** Enemies that die of it burst and hurt the others.
 
-In the data: who dies bleeding bursts.
+In the data: who dies of it bursts.
 
 ### Execute
 

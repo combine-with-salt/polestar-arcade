@@ -47,13 +47,14 @@ local STATS = {
 	damage = "Damage a hit", tick = "Damage a tick (2 a second)", every = "Seconds between casts", shots = "Shots", blades = "Blades",
 	targets = "Enemies at once", burst = "Burst radius", reach = "Reach", radius = "Radius", width = "Its own radius", finish = "Kills below this % of health",
 	slowed = "Slows by (%)", lasts = "Lasts (s)", for_frozen = "Freezes for (s)", for_slowed = "Slows for (s)", for_bleeding = "Bleeds for (s)", for_burning = "Burns for (s)",
+	beat = "Seconds between its shots", fuse = "Goes off after (s)", for_wet = "Wet for (s)", stream = "Heals a second, near it", wolf = "With none close (+%)",
 	pull = "Gem reach", speed = "Speed (+%)", rage = "More in a crowd, up to (+%)", blink = "Safe after a hit (+s)", health = "Full health", leech = "Health a kill",
 	shield = "Shield", back = "Back after (s)",
 }
 local AIM = { nearest = "the nearest enemy", toughest = "the toughest enemy", weakest = "the weakest enemy", crowd = "the thickest crowd", move = "the way the player moves" }
-local DOES = { reseek = "a kill sends out another shot", echo = "casts twice", round = "every third is a full circle", again = "strikes again at once after a kill", rupture = "who dies bleeding bursts" }
-local REACTS = { explode = "explodes and hurts all around", double = "takes double damage", heal = "heals the player", freeze = "freezes", spread = "spreads it to all around" }
-local STATE = { "frozen", "slowed", "bleeding", "burning" }
+local DOES = { reseek = "a kill sends out another shot", echo = "goes off twice", round = "every third is a full circle", again = "strikes again at once after a kill", rupture = "who dies of it bursts" }
+local REACTS = { explode = "explodes and hurts all around", double = "takes double damage", heal = "heals the player", freeze = "can't move for a moment", spread = "spreads it to all around" }
+local STATE = E.STATES
 
 local function stat(classId, id, rank, key)
 	for _, s in ipairs(E.Stats(classId, id, rank)) do if s[1] == key then return s[2] end end
@@ -65,7 +66,10 @@ local function dps(classId, id, rank)
 	local hit, every = stat(classId, id, rank, "damage") or stat(classId, id, rank, "tick"), stat(classId, id, rank, "every")
 	local times = 1
 	if spell.shape == "shot" then
-		times = stat(classId, id, rank, "shots") or 1
+		-- Shots that go straight spread out: one hits.
+		times = spell.extra == "follow" and stat(classId, id, rank, "shots") or 1
+	elseif spell.shape == "totem" then
+		times = spell.beat and stat(classId, id, rank, "lasts") / spell.beat or 1
 	elseif spell.shape == "zone" or spell.shape == "mark" then
 		times = math.min(stat(classId, id, rank, "lasts"), every) * 2
 	elseif spell.shape == "orbit" then
@@ -109,7 +113,7 @@ local function spellSection(class, id)
 		parts[#parts + 1] = "leaves enemies " .. m.brings .. (m.slow and " by " .. percent(m.slow) or "") .. (m.chance and " (" .. percent(m.chance) .. " of hits)" or "")
 	end
 	for _, state in ipairs(STATE) do
-		if m.with and m.with[state] then parts[#parts + 1] = "a " .. state .. " enemy " .. (m.with[state] == "freeze" and "freezes" or m.with[state] == "spread" and "passes it on to all around" or REACTS[m.with[state]]) end
+		if m.with and m.with[state] then parts[#parts + 1] = "a " .. state .. " enemy " .. (m.with[state] == "spread" and "passes it on to all around" or REACTS[m.with[state]]) end
 	end
 	say("**Rank %d, %s:** %s.\n\nIn the data: %s.\n", TOP, m.name, m.note, table.concat(parts, "; "))
 end
@@ -130,6 +134,7 @@ local function synergies(class)
 				if reaction == "freeze" and state == "frozen" and spell.brings ~= state then by[#by + 1] = spell.name .. " (rank " .. TOP .. ")" end
 			end
 		end
+		if state == "wet" and class.armor.kind == "totem" then by[#by + 1] = class.armor.name end
 		if state == "slowed" and class.armor.slow then by[#by + 1] = class.armor.name end
 		if by[1] or react[1] then
 			row({ state:sub(1, 1):upper() .. state:sub(2), table.concat(by, ", "), react[1] and table.concat(react, "<br>") or "" })

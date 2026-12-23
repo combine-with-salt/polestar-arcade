@@ -58,6 +58,7 @@ games\tetris\Window.lua
 games\starswarm\Data.lua
 games\starswarm\classes\Mage.lua
 games\starswarm\classes\Warrior.lua
+games\starswarm\classes\Shaman.lua
 games\starswarm\classes\ComingSoon.lua
 games\starswarm\dungeons\Common.lua
 games\starswarm\dungeons\BatRoost.lua

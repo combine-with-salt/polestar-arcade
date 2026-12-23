@@ -6,6 +6,7 @@ Every class and every dungeon is one file of plain data. Change a number, run tw
 |---|---|
 | [Mage](classes/mage.md) | `games/starswarm/classes/Mage.lua` |
 | [Warrior](classes/warrior.md) | `games/starswarm/classes/Warrior.lua` |
+| [Shaman](classes/shaman.md) | `games/starswarm/classes/Shaman.lua` |
 | [Bat Roost](dungeons/roost.md) | `games/starswarm/dungeons/BatRoost.lua` |
 | [Bone Crypt](dungeons/crypt.md) | `games/starswarm/dungeons/BoneCrypt.lua` |
 | [Ember Pit](dungeons/pit.md) | `games/starswarm/dungeons/EmberPit.lua` |
@@ -112,13 +113,15 @@ Spells are inside their class's file, in the order they are shown. The first is 
 
 - `unlock` is the id of the dungeon whose boss teaches it. Without it, the class has the spell from the start.
 - Each rank adds 40% of rank 1's damage and 7% of its size, and casts 7% sooner. `grow = { damage = 0.3 }` changes that for one spell.
+- `shape = "totem"` stands where the player was and shoots every `beat` seconds, or goes off once with `extra = "blast"`.
+- A name has room for 16 letters.
 - A class has room for eight spells. The tooltips and the numbers at a level up are made from these fields.
 
 ### Rank 5 and synergies
 
 At rank 5 a spell becomes its `mastery`, which is one sentence. It does something good alone, and at best one reaction to a state enemies are in.
 
-- **States:** `frozen`, `slowed`, `bleeding` and `burning`. A spell leaves one with `brings`. With `slowed`, `slow` says by how much: `slow = 0.75` takes away 75% of an enemy's speed. When two slows meet, the stronger stays. Bosses feel about half.
+- **States:** `frozen`, `slowed`, `bleeding`, `burning` and `wet`. A spell leaves one with `brings`. With `slowed`, `slow` says by how much: `slow = 0.75` takes away 75% of an enemy's speed. When two slows meet, the stronger stays. Bosses feel about half.
 - **Reactions:** `with = { frozen = "explode" }`. The others are `double`, `heal`, `freeze` and `spread`.
 
 The check makes sure that every spell of a class has a synergy with another, that every state a spell reacts to comes from at least two others, and that every mastery does something alone. So no spell is required.
@@ -126,5 +129,13 @@ The check makes sure that every spell of a class has a synergy with another, tha
 ## A class
 
 Take its line out of `classes/ComingSoon.lua`, copy `classes/Mage.lua`, and add the new file to `Polestar_Arcade.toc`. Its place in that list is its place in the grid.
+
+Work in this order:
+
+1. **Feel and health.** One sentence on how it wants the player to move. The closer it fights, the more health: 70 far, 95 middle, 120 close.
+2. **Health and speed option.** These make a class its own more than its spells do, so expect to want a new `kind` here.
+3. **Two or three states.** Pick them before the spells, such as water and fire for the Shaman. Then give each state at least two spells or options that leave it.
+4. **Six spells.** One to begin with, two more from the start, and one for each boss. Use at least four different shapes, with one spell for crowds among the first three and one that is good against a boss.
+5. **The numbers.** Start from a spell of the same shape in another class, then run the test and compare.
 
 A new `shape`, `extra`, `does`, reaction, boss move, or health or speed `kind` is a new rule, and those are in `games/starswarm/Engine.lua`.

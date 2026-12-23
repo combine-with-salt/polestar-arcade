@@ -37,8 +37,9 @@ A survivors game with dungeons. You move, and your spells cast themselves while 
 
 - **Mage** strikes from far away and is fragile. It begins with Fireball.
 - **Warrior** fights up close and is tough. It begins with Cleave.
+- **Shaman** fights around totems, and uses water to make lightning hit harder. It begins with Lightning Bolt.
 
-A dungeon is a few floors of mobs and a boss, the same for both classes. You hold up to four spells, and at rank 5 each one changes: a Fireball makes frozen enemies explode, a Thunder Clap spreads bleeding. You keep your upgrades from floor to floor. A death puts you back at the start of the floor, as you were then. Beating the boss teaches your class a new spell and opens the next dungeon, where you start over with one spell. After the last dungeon comes an endless one. Each class keeps its own progress, for the whole account. The other classes of WoW: Forever are shown as coming soon.
+A dungeon is a few floors of mobs and a boss, the same for every class. You hold up to four spells, and at rank 5 each one changes: a Fireball makes frozen enemies explode, a Thunder Clap spreads bleeding. You keep your upgrades from floor to floor. A death puts you back at the start of the floor, as you were then. Beating the boss teaches your class a new spell and opens the next dungeon, where you start over with one spell. After the last dungeon comes an endless one. Each class keeps its own progress, for the whole account. The other classes of WoW: Forever are shown as coming soon.
 
 Each class and dungeon is one file of plain data. [Read them, and how to add your own](docs/starswarm/README.md).
 

@@ -8,6 +8,7 @@ Dungeon level 3. 3 floors, then the Pit Lord.
 
 - Mage: [Pyroblast](../classes/mage.md#pyroblast)
 - Warrior: [Mortal Strike](../classes/warrior.md#mortal-strike)
+- Shaman: [Fire Nova Totem](../classes/shaman.md#fire-nova-totem)
 
 ## Floors
 

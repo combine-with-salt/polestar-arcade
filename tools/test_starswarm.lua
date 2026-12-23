@@ -11,7 +11,7 @@ local RUNS = tonumber((...)) or 20
 local DT = 1 / 30
 
 -- Goes for gems, and keeps the distance its class fights at; steps out of a boss's line.
-local KEEP = { mage = 105, warrior = 50 }
+local KEEP = { mage = 105, warrior = 50, shaman = 85 }
 local function steer(run)
 	local x, y = 0, 0
 	local keep = KEEP[run.class]
@@ -181,26 +181,31 @@ for i, d in ipairs(Dungeons) do
 		end
 	end
 end
-local ALWAYS = { ring = "self", orbit = "self", zone = "crowd", mark = "nearest" }
-local EXTRA = { burst = "shot", follow = "shot", pierce = "shot", finisher = "strike" }
-local DOES = { reseek = "shot", echo = "ring", round = "fan", again = "strike", rupture = "mark" }
-local STATES, REACTIONS = "frozen slowed bleeding burning", "explode double heal freeze spread"
+local ALWAYS = { ring = "self", orbit = "self", zone = "crowd", mark = "nearest toughest" }
+local NAME = 16 -- letters: what fits a pick's card
+local EXTRA = { burst = "shot", follow = "shot", pierce = "shot", finisher = "strike", jump = "strike", blast = "totem" }
+local DOES = { reseek = "shot", echo = "ring totem", round = "fan", again = "strike", rupture = "mark" }
+local STATES, REACTIONS = table.concat(E.STATES, " "), "explode double heal freeze spread"
 for id, spell in pairs(Spells) do
 	local where = "spell " .. id
 	fields(where, spell, { id = "string", name = "string", icon = "string", color = "table", note = "string", unlock = "string?", shape = "string", aim = "string", extra = "string?",
 		brings = "string?", slow = "number?", grow = "table?",
-		damage = "number", every = "number", size = "number?", speed = "number?", arc = "number?", lasts = "number?", count = "number?", more = "number?", mastery = "table" },
-		{ shape = "shot fan ring zone orbit mark strike", aim = "nearest toughest weakest crowd move self", extra = "nil burst follow pierce finisher", brings = "nil " .. STATES })
-	check(not ALWAYS[spell.shape] or ALWAYS[spell.shape] == spell.aim, where, "a %s can only aim at %s", spell.shape, tostring(ALWAYS[spell.shape]))
+		damage = "number", every = "number", size = "number?", speed = "number?", beat = "number?", look = "string?", arc = "number?", lasts = "number?", count = "number?", more = "number?", mastery = "table" },
+		{ shape = "shot fan ring zone orbit mark strike totem", aim = "nearest toughest weakest crowd move self", extra = "nil burst follow pierce finisher jump blast", brings = "nil " .. STATES })
+	check(#tostring(spell.name) <= NAME, where, "the name is longer than the %d letters that fit", NAME)
+	check(not ALWAYS[spell.shape] or ALWAYS[spell.shape]:find(spell.aim, 1, true), where, "a %s can only aim at %s", spell.shape, tostring(ALWAYS[spell.shape]))
 	check(spell.aim ~= "move" or spell.shape == "fan", where, "only a fan can aim the way the player moves")
 	check(not EXTRA[spell.extra] or EXTRA[spell.extra] == spell.shape, where, "%s does nothing on a %s", tostring(spell.extra), spell.shape)
 	check(spell.size or spell.shape == "shot" and spell.extra ~= "burst" and spell.extra ~= "pierce", where, "needs size")
 	check(spell.shape ~= "shot" or spell.speed, where, "a shot needs speed")
+	check(spell.shape ~= "totem" or spell.extra == "blast" and spell.aim == "self" or spell.beat and spell.speed and spell.aim == "nearest", where, "a totem needs aim = \"nearest\", beat and speed, or extra = \"blast\" and aim = \"self\"")
+	check(spell.extra ~= "jump" or spell.count, where, "jump needs count")
+	if spell.look then sprite(where, spell.look) end
 	check(spell.shape ~= "fan" or spell.arc, where, "a fan needs arc")
-	check(spell.shape ~= "mark" or spell.brings == "bleeding", where, "a mark brings bleeding")
+	check(spell.shape ~= "mark" or spell.brings == "bleeding" or spell.brings == "burning", where, "a mark brings bleeding or burning")
 	check((spell.brings == "slowed") == (spell.slow ~= nil), where, "slow goes with brings = \"slowed\"")
 	local brief = spell.shape == "ring" or spell.shape == "fan"
-	check(not (({ zone = true, orbit = true, mark = true })[spell.shape] or brief and spell.brings) or spell.lasts, where, "needs lasts")
+	check(not (({ zone = true, orbit = true, mark = true, totem = true })[spell.shape] or brief and spell.brings) or spell.lasts, where, "needs lasts")
 	check(not (brief and spell.lasts) or spell.brings, where, "lasts, but it brings nothing that could")
 	if spell.grow then fields(where .. ", grow", spell.grow, { damage = "number?", every = "number?", size = "number?" }) end
 	local mastery = spell.mastery or {}
@@ -208,7 +213,7 @@ for id, spell in pairs(Spells) do
 		brings = "string?", chance = "number?", slow = "number?", with = "table?" }, { brings = "nil " .. STATES })
 	if mastery.does then
 		local on = check(DOES[mastery.does], where, "mastery: does is %s, which nothing knows", tostring(mastery.does)) and DOES[mastery.does]
-		check(not on or on == spell.shape, where, "mastery: %s is for a %s", mastery.does, tostring(on))
+		check(not on or on:find(spell.shape, 1, true), where, "mastery: %s is for a %s", mastery.does, tostring(on))
 	end
 	check((mastery.brings == "slowed") == (mastery.slow ~= nil), where, "mastery: slow goes with brings = \"slowed\"")
 	for state, reaction in pairs(mastery.with or {}) do
@@ -230,9 +235,10 @@ check(#game.StarswarmClasses <= 9, "classes", "the class screen has room for nin
 for _, class in ipairs(Playable) do
 	local where, teaches = "class " .. tostring(class.id), {}
 	fields(where, class, { id = "string", name = "string", icon = "string", color = "table", health = "number", feel = "string", starter = "string", spells = "table", armor = "table", swift = "table" })
-	fields(where .. ", armor", class.armor, { kind = "string", name = "string", icon = "string", note = "string", slow = "number?" }, { kind = "shield leech" })
+	fields(where .. ", armor", class.armor, { kind = "string", name = "string", icon = "string", note = "string", slow = "number?" }, { kind = "shield leech totem" })
 	check((class.armor.kind == "shield") == (class.armor.slow ~= nil), where, "armor: a shield, and only a shield, needs slow")
-	fields(where .. ", swift", class.swift, { kind = "string", name = "string", icon = "string", note = "string" }, { kind = "blink rage" })
+	fields(where .. ", swift", class.swift, { kind = "string", name = "string", icon = "string", note = "string" }, { kind = "blink rage wolf" })
+	check(#class.armor.name <= NAME and #class.swift.name <= NAME, where, "the name of armor or swift is longer than the %d letters that fit", NAME)
 	check(#class.spells <= 8, where, "there is room for eight spells")
 	for _, id in ipairs(class.spells) do
 		if Spells[id].unlock then teaches[Spells[id].unlock] = true end
@@ -244,6 +250,7 @@ for _, class in ipairs(Playable) do
 	local from, reacts = {}, {}
 	local function brings(state, id) from[state] = from[state] or {}; from[state][id] = true end
 	if class.armor.slow then brings("slowed", "armor") end
+	if class.armor.kind == "totem" then brings("wet", "armor") end
 	for _, id in ipairs(class.spells) do
 		local spell = Spells[id]
 		if spell.brings then brings(spell.brings, id) end
@@ -290,7 +297,7 @@ E.Tick(run, 30, 0, 0)
 assert(run.time < 0.1)
 
 -- A dungeon begins with one spell; what a cleared one taught joins the picks, and is in the first of them.
-for class, id in pairs({ mage = "blizzard", warrior = "rend" }) do
+for class, id in pairs({ mage = "blizzard", warrior = "rend", shaman = "watershield" }) do
 	local none, one, had = E.New(class, "roost", {}), E.New(class, "crypt", { roost = 300 }, id), 0
 	assert(none.ranks[id] == nil and one.ranks[id] == 0 and one.new == id and E.Valid(one))
 	for _, rank in pairs(one.ranks) do had = had + rank end
@@ -504,6 +511,58 @@ for _, rank in ipairs({ 4, 5 }) do
 	cut.mark, cut.markLeft, cut.markIn = "rend", 9, 9
 	E.Tick(run, DT, 0, 0)
 	assert(math.abs(9000 - cut.hp - Spells.execute.damage * (1 + 0.4 * (rank - 1)) * (top and 2 or 1)) < 0.01, "double")
+	-- The Shaman's: two bolts, double on the wet.
+	run = master("shaman", "lightningbolt", rank)
+	local wet = enemy(run, "ghoul", run.x + 40, run.y, 9000)
+	wet.wet = 9
+	E.Tick(run, DT, 0, 0); run.castIn.lightningbolt = 99
+	assert(#run.shots == (top and 2 or 1), "overload")
+	run.shots[1].dx, run.shots[1].dy = 1, 0
+	run_for(run, 0.5)
+	assert(math.abs(9000 - wet.hp - Spells.lightningbolt.damage * (1 + 0.4 * (rank - 1)) * (top and 2 or 1)) < 0.01, "wet")
+	-- Lightning jumps along a line, each enemy once, as many as it has; the wet can't move.
+	run = master("shaman", "chainlightning", rank)
+	for n = 1, 9 do enemy(run, "ghoul", run.x - 120 + n * 60 + 30, run.y + 60, 9000).wet = n == 5 and 9 or nil end
+	E.Tick(run, DT, 0, 0)
+	local struck, stunned = 0, 0
+	for _, e in ipairs(run.enemies) do
+		struck, stunned = struck + (e.hp < 9000 and 1 or 0), stunned + (e.frozen > 0 and 1 or 0)
+	end
+	assert(struck == math.floor(3 + 0.5 * (rank - 1)) + (top and 2 or 0), "jump " .. struck)
+	assert(stunned <= (top and 1 or 0), "stun")
+	-- A Searing Totem stays where it was put, shoots, and sets fire.
+	run = master("shaman", "searingtotem", rank)
+	local far_off = enemy(run, "ghoul", run.x + 100, run.y, 9000)
+	far_off.frozen = 99
+	E.Tick(run, DT, 0, 0); run.castIn.searingtotem = 99
+	assert(run.totems[1].x == 280 and run.totems[1].left > (top and 8 or 5) and E.Valid(run))
+	for _ = 1, 60 do E.Tick(run, DT, -1, 0) end
+	assert(run.totems[1].x == 280 and far_off.hp < 9000 and (far_off.fire ~= nil) == top, "searing totem")
+	run_for(run, 11)
+	assert(#run.totems == 0, "a totem that never goes")
+	-- Water Shield soaks, and steam bursts out of the burning.
+	run = master("shaman", "watershield", rank)
+	local lit, by = enemy(run, "ghoul", run.x + 60, run.y, 9000), enemy(run, "ghoul", run.x + 125, run.y, 9000)
+	lit.fire, lit.fireLeft, lit.fireIn, lit.frozen, by.frozen, by.bladeRest = "searingtotem", 9, 9, 9, 9, 99
+	run_for(run, 1.5)
+	assert(lit.wet and (lit.fire == nil) == top and (by.hp < 9000) == top, "steam")
+	-- Flame Shock: the toughest, for its full damage; and an eruption.
+	run = master("shaman", "flameshock", rank)
+	local weak, tough = enemy(run, "ghoul", run.x + 40, run.y, 20), enemy(run, "ghoul", run.x - 100, run.y, 9000)
+	E.Tick(run, DT, 0, 0); run.castIn.flameshock = 99
+	assert(tough.fire == "flameshock" and (run.kills == 1) == top and math.abs(9000 - tough.hp - Spells.flameshock.damage * (1 + 0.4 * (rank - 1))) < 0.01, "flame shock")
+	tough.hp = 1
+	local close = enemy(run, "ghoul", run.x - 100, run.y + 60, 9000)
+	run_for(run, 0.6)
+	assert((close.hp < 9000) == top, "eruption")
+	-- Fire Nova Totem goes off where it stands, once or twice.
+	run = master("shaman", "firenovatotem", rank)
+	local target = enemy(run, "ghoul", run.x + 60, run.y, 9000)
+	target.frozen = 99
+	E.Tick(run, DT, 0, 0); run.castIn.firenovatotem = 99
+	assert(target.hp == 9000 and #run.totems == 1)
+	run_for(run, 2.2)
+	assert(math.abs(9000 - target.hp - Spells.firenovatotem.damage * (1 + 0.4 * (rank - 1)) * (top and 2 or 1)) < 0.01 and #run.totems == 0, "fire nova")
 	-- Colossus: two, and double to the slowed.
 	run = master("warrior", "mortalstrike", rank)
 	slowed, whole = enemy(run, "ghoul", run.x + 60, run.y, 9000), enemy(run, "ghoul", run.x - 60, run.y, 8000)
@@ -556,6 +615,20 @@ run.enemies, run.spawnIn = {}, 99
 for _ = 1, 8.1 / DT do E.Tick(run, DT, 0, 0) end
 assert(run.shield == 20)
 
+-- Healing Stream Totem heals who stays near it and soaks the enemies there; Ghost Wolf is fastest alone.
+for _, stays in ipairs({ true, false }) do
+	run = fresh("shaman"); run.ranks.lightningbolt, run.ranks.armor, run.ranks.swift, run.hp, run.spawnIn = 0, 2, 1, 40, 99
+	run_for(run, 2)
+	assert(run.stream and math.abs(run.hp - 46) < 0.2 and E.Valid(run), run.hp)
+	if not stays then run.x = 20 end
+	run_for(run, 2)
+	assert((run.hp > 47) == stays, "stream")
+	local alone = E.Speed(run)
+	ghoul = enemy(run, "ghoul", run.stream.x + 50, run.stream.y, 9000)
+	E.Tick(run, DT, 0, 0)
+	assert(ghoul.wet and (E.Speed(run) < alone) == stays, "wolf")
+end
+
 -- Bloodthirst heals by kills; Berserker Rage quickens in a crowd.
 run = fresh("warrior"); run.ranks.armor, run.ranks.swift, run.hp, run.castIn.cleave = 1, 1, 50, 0
 local alone = E.Speed(run)
@@ -591,6 +664,8 @@ for i, spoil in ipairs({
 	function(r) r.choices = { "wings" } end,
 	function(r) r.class = "druid" end,
 	function(r) r.start.hp = "full" end,
+	function(r) r.totems[1] = { spell = "fireball", x = 1, y = 1, left = 1, beatIn = 1 } end,
+	function(r) r.stream = { x = 1 } end,
 	function(r) r.start.ranks.cleave = 1 end,
 	function(r) r.bolts[1] = { kind = "bat", x = 1, y = 1, dx = 1, dy = 0, left = 1 } end,
 }) do

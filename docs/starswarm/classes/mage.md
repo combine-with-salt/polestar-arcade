@@ -48,7 +48,7 @@ In the data: size x1.3; leaves enemies burning; a frozen enemy explodes and hurt
 
 **Rank 5, Echo:** A second nova follows the first, and burning enemies take double.
 
-In the data: casts twice; a burning enemy takes double damage.
+In the data: goes off twice; a burning enemy takes double damage.
 
 ### Arcane Missiles
 
@@ -97,7 +97,7 @@ In the data: leaves enemies frozen (20% of hits).
 
 **Rank 5, Flash Freeze:** Reaches farther, and freezes enemies that are already slowed.
 
-In the data: size x1.2; a slowed enemy freezes.
+In the data: size x1.2; a slowed enemy can't move for a moment.
 
 ### Pyroblast
 
@@ -142,5 +142,5 @@ A spell or option leaves a state on enemies, and spells at rank 5 react to it. E
 | State | Left by | Rank 5 spells that react |
 |---|---|---|
 | Frozen | Frost Nova, Blizzard (rank 5), Cone of Cold (rank 5) | Fireball: explodes and hurts all around<br>Pyroblast: explodes and hurts all around |
-| Slowed | Blizzard, Cone of Cold, Frost Armor | Cone of Cold: freezes |
+| Slowed | Blizzard, Cone of Cold, Frost Armor | Cone of Cold: can't move for a moment |
 | Burning | Fireball (rank 5), Pyroblast (rank 5) | Frost Nova: takes double damage<br>Arcane Missiles: takes double damage |

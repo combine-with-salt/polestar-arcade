@@ -11,7 +11,7 @@
 local _, game = ...
 
 ---@alias StarswarmColor number[] red, green, blue, each 0 to 1
----@alias StarswarmState "frozen"|"slowed"|"bleeding"|"burning"
+---@alias StarswarmState "frozen"|"slowed"|"bleeding"|"burning"|"wet"
 
 ---------------------------------------------------------------------------
 -- Classes and spells
@@ -19,7 +19,9 @@ local _, game = ...
 
 ---The one health option of a class.
 ---@class StarswarmArmor
----@field kind "shield"|"leech" shield: comes back when not hit, slows who touches it; leech: more health, kills heal
+---@field kind "shield"|"leech"|"totem"
+--- shield: comes back when not hit, slows who touches it; leech: more health, kills heal;
+--- totem: heals the player while they are near it, and makes enemies near it wet
 ---@field name string
 ---@field icon string
 ---@field note string
@@ -27,7 +29,7 @@ local _, game = ...
 
 ---The one speed option of a class: always faster, plus one thing that happens by itself.
 ---@class StarswarmSwift
----@field kind "blink"|"rage" blink: safe for longer after a hit; rage: faster still with enemies close
+---@field kind "blink"|"rage"|"wolf" blink: safe for longer after a hit; rage: faster still with enemies close; wolf: with none close
 ---@field name string
 ---@field icon string
 ---@field note string
@@ -53,21 +55,26 @@ local _, game = ...
 ---@field color StarswarmColor
 ---@field note string what it does, in one line
 ---@field unlock string? the id of the dungeon that teaches it; without one it is there from the start
----@field shape "shot"|"fan"|"ring"|"zone"|"orbit"|"mark"|"strike"
+---@field shape "shot"|"fan"|"ring"|"zone"|"orbit"|"mark"|"strike"|"totem"
 --- shot: flies out; fan: sweeps to one side at once; ring: bursts out around the player at once;
 --- zone: lies on the ground and hurts twice a second; orbit: circles the player for a while;
---- mark: makes enemies bleed; strike: hits one enemy at once
+--- mark: makes enemies bleed or burn, for its own damage twice a second; strike: hits one enemy at once;
+--- totem: stands where the player was, and shoots
 ---@field aim "nearest"|"toughest"|"weakest"|"crowd"|"move"|"self"
---- ring and orbit are always "self", zone "crowd", mark "nearest"; "move" (the way the player last moved) is for fan
----@field extra nil|"burst"|"follow"|"pierce"|"finisher" the first three: for shot; finisher: for strike, kills what is nearly dead
----@field brings StarswarmState? the state it leaves on whom it hits (a mark: always "bleeding")
+--- ring and orbit are always "self", zone "crowd", mark "nearest" or "toughest"; "move" (the way the player last moved) is for fan
+---@field extra nil|"burst"|"follow"|"pierce"|"finisher"|"jump"|"blast"
+--- the first three: for shot; finisher: for strike, kills what is nearly dead; jump: for strike, goes on from enemy to
+--- enemy, `count` in all; blast: for totem (aim "self"), it does not shoot but goes off as its time ends
+---@field brings StarswarmState? the state it leaves on whom it hits (a mark: "bleeding" or "burning")
 ---@field slow number? with "slowed": how much slower (0.45: 45%)
 ---@field damage number a hit, or a tick of a zone or a mark, at rank 1
 ---@field every number seconds between casts at rank 1
 ---@field size number? shot: its burst, or its own radius with pierce; orbit: its distance; the others: radius or reach
----@field speed number? shot: pixels a second
+---@field beat number? totem: seconds between its shots
+---@field look string? orbit: a sprite in Media/ for what circles, coloured by `color`; without one, a blade
+---@field speed number? shot, and a totem that shoots: pixels a second
 ---@field arc number? fan: how far to each side, in radians
----@field lasts number? seconds: a zone, an orbit or a mark; for ring and fan, the state it brings
+---@field lasts number? seconds: a zone, an orbit, a mark or a totem; for ring and fan, the state it brings
 ---@field count number? shots, blades or enemies at once
 ---@field more number? count gained a rank (0.5: one every second rank)
 ---@field grow StarswarmGrow? how it grows with each rank, where it differs from the usual
@@ -87,14 +94,14 @@ local _, game = ...
 ---@field lasts number? times the seconds
 ---@field count number? this many more
 ---@field does nil|"reseek"|"echo"|"round"|"again"|"rupture"
---- reseek (shot): a kill sends out another; echo (ring): casts twice; round (fan): every third is a full circle;
---- again (strike): at once after a kill; rupture (mark): who dies bleeding bursts
+--- reseek (shot): a kill sends out another; echo (ring, or a totem that blasts): twice; round (fan): every third is a full circle;
+--- again (strike): at once after a kill; rupture (mark): who dies of it bursts
 ---@field brings StarswarmState? a state it now leaves as well
 ---@field chance number? of bringing it, each hit (0.2: one in five)
 ---@field slow number? with brings = "slowed"
 ---@field with table<StarswarmState, "explode"|"double"|"heal"|"freeze"|"spread">? its reaction to a state
 --- explode: ends the state and hurts all around; double: twice the damage; heal: a little health back;
---- freeze; spread: bleeding or burning goes to all around
+--- freeze: it can't move for a moment; spread: bleeding or burning goes to all around
 
 ---------------------------------------------------------------------------
 -- Mobs, bosses and dungeons

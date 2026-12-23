@@ -8,6 +8,7 @@ Dungeon level 2. 3 floors, then the Bone Lord.
 
 - Mage: [Cone of Cold](../classes/mage.md#cone-of-cold)
 - Warrior: [Execute](../classes/warrior.md#execute)
+- Shaman: [Flame Shock](../classes/shaman.md#flame-shock)
 
 ## Floors
 

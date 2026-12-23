@@ -8,6 +8,7 @@ Dungeon level 1. 3 floors, then the Giant Bat.
 
 - Mage: [Blizzard](../classes/mage.md#blizzard)
 - Warrior: [Rend](../classes/warrior.md#rend)
+- Shaman: [Water Shield](../classes/shaman.md#water-shield)
 
 ## Floors
 

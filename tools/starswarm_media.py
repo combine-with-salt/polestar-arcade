@@ -78,6 +78,15 @@ def eye(d):
     dot(d, 28, 28, 3.5, WHITE)
 
 
+def totem(d):
+    d.polygon(mirror((26, 6), (20, 10), (22, 24), (4, 18), (8, 32), (23, 36), (22, 60)), fill=SHADE)
+    d.polygon(mirror((27, 10), (23, 13), (25, 24), (26, 60)), fill=WHITE)
+    dot(d, 28.5, 19, 2.5, DARK)
+    dot(d, 35.5, 19, 2.5, DARK)
+    for y in (28, 40, 50):
+        d.rectangle([25 * OVER, y * OVER, 39 * OVER, (y + 3) * OVER], fill=DARK)
+
+
 def gem(d):
     d.polygon(points((32, 2), (54, 32), (32, 62), (10, 32)), fill=SHADE)
     d.polygon(points((32, 2), (32, 62), (10, 32)), fill=WHITE)
@@ -125,7 +134,7 @@ def shard(d):
 
 
 BIG = {"ring", "fan", "giantbat", "giantskull", "giantbrute"}
-SPRITES = {"star": star, "bat": bat, "ghoul": ghoul, "brute": brute, "gem": gem, "dot": bolt, "ring": ring, "fan": fan, "skull": skull, "eye": eye,
+SPRITES = {"star": star, "bat": bat, "ghoul": ghoul, "brute": brute, "gem": gem, "dot": bolt, "ring": ring, "fan": fan, "skull": skull, "eye": eye, "totem": totem,
            "giantbat": giant(bat), "giantskull": giant(skull), "giantbrute": giant(brute),
            "blade": blade, "drop": drop, "shard": shard}
 
