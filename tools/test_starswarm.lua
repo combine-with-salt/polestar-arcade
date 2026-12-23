@@ -66,6 +66,7 @@ local function live(run, move)
 			assert(E.Choose(run, pick))
 			assert(E.Spells(run) <= E.MAX_SPELLS, "too many spells")
 		else
+			run.paused = false
 			assert(E.Tick(run, DT, move(run)))
 		end
 		assert(run.x >= E.PLAYER_R and run.x <= E.WIDTH - E.PLAYER_R and run.y >= E.PLAYER_R and run.y <= E.HEIGHT - E.PLAYER_R, "the player left the arena")
@@ -241,8 +242,12 @@ end
 -- Upgrades and the swarm go on from floor to floor; the boss comes after the last one, and ends it.
 run = fresh("warrior"); run.ranks.cleave, run.ranks.whirlwind, run.time = 3, 2, 59.99
 enemy(run, "ghoul", 5, 5, 500)
+run.gems[1], run.hp = { x = 5, y = 300, xp = 3 }, 40
 E.Tick(run, DT, 0, 0)
-assert(run.floor == 2 and run.time < 1 and run.ranks.cleave == 3 and run.ranks.whirlwind == 2 and run.enemies[1].hp > 400)
+assert(run.floor == 2 and run.time == 0 and run.ranks.cleave == 3 and run.ranks.whirlwind == 2)
+-- In between: the arena is empty, the gems left count, a little health is back, and it waits.
+assert(run.paused and run.cleared and #run.enemies == 0 and #run.gems == 0 and run.xp == 3 and run.hp == 58 and run.healed == 18 and E.Valid(run))
+run.paused = false
 run.floor, run.time = 3, 59.99
 E.Tick(run, DT, 0, 0)
 assert(run.floor == 3 and run.bossCame and E.Boss(run).kind == "giantbat" and not run.over)

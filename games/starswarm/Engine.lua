@@ -26,7 +26,7 @@ local PICK_REST = 0.8     -- and after an upgrade is picked
 local BLINK = 1           -- what the Mage's swift option adds to the first
 local SHIELD_BACK = 8     -- seconds without a hit until a shield is whole again
 local SHIELD_HEAL, LEECH_HEAL = 25, 50 -- health back as a health option is picked
-local FLOOR_HEAL = 0.3   -- of full health, as the next floor begins
+local FLOOR_HEAL = 0.15  -- of full health, as the next floor begins
 local RAGE_REACH = 110
 local BOSS_EDGE = 26      -- how near a wall a swoop ends, so the boss stays in sight
 local BOSS_SPAWN = 1.3    -- seconds between enemies while a boss is there
@@ -168,14 +168,28 @@ function Engine.New(classId, dungeonId, cleared, new)
 	return run
 end
 
--- After a death: the same floor from its start, with every upgrade kept.
-function Engine.Retry(run)
+-- An empty arena, the player in the middle of it, as a floor begins.
+local function clearArena(run)
 	run.enemies, run.shots, run.zones, run.gems, run.effects = {}, {}, {}, {}, {}
 	run.time, run.spawnIn, run.rest, run.spinLeft = 0, 0.5, 0, 0
 	run.echo = nil
 	run.x, run.y = W / 2, H / 2
-	run.hp, run.shield = Engine.MaxHP(run), Engine.MaxShield(run)
-	run.paused, run.over, run.bossCame = true, false, false
+	run.shield, run.paused = Engine.MaxShield(run), true
+end
+
+-- After a death: the same floor from its start, with every upgrade kept.
+function Engine.Retry(run)
+	clearArena(run)
+	run.hp, run.over, run.bossCame = Engine.MaxHP(run), false, false
+end
+
+-- A floor survived: a little health back, and the gems still lying there. It waits (`cleared`) for the player to go on.
+local function nextFloor(run)
+	for _, g in ipairs(run.gems) do run.xp = run.xp + g.xp end
+	local hp = min(Engine.MaxHP(run), run.hp + FLOOR_HEAL * Engine.MaxHP(run))
+	run.healed, run.hp = floor(hp - run.hp + 0.5), hp
+	run.floor, run.cleared = run.floor + 1, true
+	clearArena(run)
 end
 
 local function number(v) return type(v) == "number" and v == v and v > -1e9 and v < 1e9 end
@@ -214,6 +228,7 @@ function Engine.Valid(run)
 	if not (run.ranks.armor and run.ranks.swift and run.ranks.magnet and run.ranks[class.starter]) then return false end
 	if run.new ~= nil and not run.ranks[run.new] then return false end
 	local function known(id) return own[id] and run.ranks[id] ~= nil end
+	if run.cleared and not number(run.healed) then return false end
 	if run.echo ~= nil and not (numbers(run.echo, "left") and known(run.echo.spell)) then return false end
 	if run.swings ~= nil and not number(run.swings) then return false end
 	return each(run.enemies, function(e)
@@ -871,8 +886,8 @@ function Engine.Tick(run, dt, dx, dy)
 	local dungeon = DUNGEONS[run.dungeon]
 	if run.time >= Engine.Floor(run).seconds and not dungeon.endless and not run.bossCame then
 		if dungeon.floors[run.floor + 1] then
-			run.floor, run.time = run.floor + 1, 0
-			run.hp = min(Engine.MaxHP(run), run.hp + FLOOR_HEAL * Engine.MaxHP(run))
+			nextFloor(run)
+			return true
 		else
 			run.bossCame = true
 			add(run, dungeon.boss, run.x < W / 2 and W or 0, H / 2)

@@ -39,7 +39,8 @@ local LOOKS = {
 for id, mob in pairs(game.StarswarmMobs) do LOOKS[id] = { mob.look, -3, mob.size, mob.color } end
 for id, boss in pairs(game.StarswarmBosses) do LOOKS[id] = { boss.look, -1, boss.size, boss.color } end
 local WARNING = { 1, 0.35, 0.35 }
-local GOLD = { 1, 0.82, 0.4 }
+local GOLD, GREEN = { 1, 0.82, 0.4 }, { 0.5, 0.88, 0.54 }
+local CARD, CARD_GAP = 178, 9 -- a pick's width, and the space between two
 
 -- How the numbers of Engine.Stats read.
 local WORDS = {
@@ -87,15 +88,6 @@ local function changes(classId, id, rank)
 		if old ~= new then list[#list + 1] = { word, old, new } end
 	end
 	return list
-end
-
--- The same in one line, what is new in green.
-local function changeLine(classId, id, rank)
-	local parts = {}
-	for i, c in ipairs(changes(classId, id, rank)) do
-		parts[i] = c[2] and ("%s %s > |cff7fe08a%s|r"):format(c[1], c[2], c[3]) or ("%s %s"):format(c[1], c[3])
-	end
-	return table.concat(parts, "    ")
 end
 
 local function dungeonName(d) return d.endless and d.name or L["%s (dungeon level %d)"]:format(d.name, d.level) end
@@ -363,7 +355,7 @@ local function render()
 			or L["Floor %d of %d   Kills %d"]:format(run.floor, #dungeon.floors, run.kills))
 	end
 	-- The floor's number for a moment as it begins.
-	local banner = run.floor > 1 and not run.over and not boss and run.time < 2.5
+	local banner = run.floor > 1 and not run.over and not run.cleared and not boss and run.time < 2.5
 	frame.Banner:SetShown(banner)
 	if banner then
 		frame.Banner:SetText(L["Floor %d"]:format(run.floor))
@@ -409,6 +401,9 @@ local function message()
 		return L["%s beaten!"]:format(boss), text, L["Play %s"]:format(upNext(run.class).name)
 	elseif run.over then
 		return L["The swarm got you"], L["You keep every upgrade. Floor %d begins again."]:format(run.floor), L["Fight on"]
+	elseif run.cleared then
+		return L["Floor %d cleared"]:format(run.floor - 1),
+			(run.healed > 0 and L["You heal %d health.\n"]:format(run.healed) or "") .. L["Your progress is saved."], L["To floor %d of %d"]:format(run.floor, #d.floors)
 	elseif run.total > 0 then
 		return L["Paused"], L["Your run is saved. Move to go on."], L["Resume"]
 	elseif d.endless then
@@ -417,29 +412,68 @@ local function message()
 	return d.name, L["Dungeon level %d\nSurvive %d floors, then beat the %s."]:format(d.level, #d.floors, boss), L["Start"]
 end
 
+-- A pick, written like the tooltip: what it is, its numbers, and in green what changes. Returns the height it needs.
+local function fillCard(card, i, id)
+	local W, what, rank = ns.Widgets, about(run.class, id), run.ranks[id]
+	local used, y = 0, 60
+	local function line(text, color, gap)
+		used = used + 1
+		local fs = card.Lines[used]
+		if not fs then
+			fs = W.Text(card, "small", "text")
+			fs:SetWordWrap(true)
+			fs:SetWidth(CARD - 20)
+			fs:SetSpacing(3)
+			card.Lines[used] = fs
+		end
+		fs:SetText(text)
+		if color then
+			W.Uncolor(fs)
+			fs:SetTextColor(color[1], color[2], color[3], 1)
+		else
+			W.Color(fs, "text", 0.8)
+		end
+		y = y + (gap or 0)
+		fs:ClearAllPoints()
+		fs:SetPoint("TOPLEFT", card, "TOPLEFT", 10, -y)
+		fs:Show()
+		y = y + fs:GetStringHeight() + 4
+	end
+	card.Pic:Set(run.class, id, rank)
+	card.Key:SetText(i)
+	card.Name:SetText(what.name)
+	card.Rank:SetText(rank > 0 and L["Rank %d > %d"]:format(rank, rank + 1) or L["New"])
+	line(what.note)
+	local mastery = rank + 1 == Engine.MaxRank(id) and what.mastery
+	if mastery then line(("%s: %s"):format(mastery.name, mastery.note), GOLD, 4) end
+	for n, c in ipairs(changes(run.class, id, rank)) do
+		line(c[2] and ("%s %s > %s"):format(unpack(c)) or ("%s %s"):format(c[1], c[3]), GREEN, n == 1 and 4 or 0)
+	end
+	if id == "armor" then line(L["Heals %d now"]:format(Engine.PickHeal(run.class)), GREEN) end
+	for n = used + 1, #card.Lines do card.Lines[n]:Hide() end
+	return y + 8
+end
+
 -- The panel: an upgrade to pick, the start, a pause or the end. None while playing.
 local function panel()
 	local W, p = ns.Widgets, frame.Panel
 	local choosing = run.choices and not run.over and not run.paused
 	p:SetShown(run.paused or run.over or choosing or false)
-	for i, button in ipairs(p.Choices) do
-		local id = choosing and run.choices[i]
-		button:SetShown(id and true or false)
-		if id then
-			local what, rank = about(run.class, id), run.ranks[id]
-			local mastery = rank + 1 == Engine.MaxRank(id) and what.mastery
-			W.SetButtonText(button, mastery and L["%d   %s: %s"]:format(i, what.name, mastery.name) or rank > 0 and L["%d   %s, rank %d"]:format(i, what.name, rank + 1) or L["%d   %s, new"]:format(i, what.name))
-			button.Pic:Set(run.class, id, rank)
-			local note = id == "armor" and L["%s. Heals %d now"]:format(what.note, Engine.PickHeal(run.class)) or what.note
-			if mastery then note = ("|cffffd166%s|r"):format(L["Rank %d: %s"]:format(rank + 1, mastery.note)) end
-			button.Note:SetText(note .. "\n" .. changeLine(run.class, id, rank))
-		end
+	local count, tallest = choosing and #run.choices or 0, 0
+	for i, card in ipairs(p.Choices) do
+		card:SetShown(i <= count)
+		if i <= count then tallest = math.max(tallest, fillCard(card, i, run.choices[i])) end
+	end
+	for i = 1, count do
+		local card = p.Choices[i]
+		card:SetHeight(tallest)
+		card:SetPoint("TOP", p, "TOP", (i - (count + 1) / 2) * (CARD + CARD_GAP), -70)
 	end
 	p.Go:SetShown(not choosing)
 	p.Home:SetShown(not choosing)
 	p.Text:SetShown(not choosing)
 	p.Title:ClearAllPoints()
-	p.Title:SetPoint("TOP", p, "TOP", 0, choosing and -36 or -100)
+	p.Title:SetPoint("TOP", p, "TOP", 0, choosing and -14 or -100)
 	local showSpell = run.over and learned
 	p.Learned:SetShown(showSpell and true or false)
 	if showSpell then p.Learned:SetTexture(Spells[learned].icon) end
@@ -552,7 +586,7 @@ local function go()
 		if Engine.DUNGEONS[run.dungeon].endless then play(run.class, run.dungeon); return end
 		Engine.Retry(run)
 	end
-	run.paused = false
+	run.paused, run.cleared = false, nil
 	refresh()
 end
 
@@ -564,7 +598,7 @@ end
 
 local function pause()
 	if run.over then return end
-	run.paused = not run.paused
+	run.paused, run.cleared = not run.paused, nil
 	refresh()
 end
 
@@ -589,8 +623,8 @@ local function onKeyDown(_, key)
 		if run.paused or run.over then go() end
 	elseif keymap[key] then
 		held[key] = true
-		-- Only a pause: after the end a key still held must not start the next run.
-		if run.paused then go() end
+		-- Only a pause: after the end, or a floor, the player is still pressing these.
+		if run.paused and not run.cleared then go() end
 	end
 end
 
@@ -632,7 +666,7 @@ local function onUpdate(_, dt)
 	if not run or not Engine.Tick(run, dt, direction()) then return end
 	render()
 	if run.over then finish() end
-	if run.over or run.choices then panel() end
+	if run.over or run.choices or run.cleared then panel() end
 end
 
 local function onCombat()
@@ -886,9 +920,12 @@ local function build()
 	p.Title = W.Text(p, "display", "title")
 	p.Title:SetJustifyH("CENTER")
 	p.Slots = W.Text(p, "note", "textDim")
-	p.Slots:SetPoint("TOP", p, "TOP", 0, -66)
+	p.Slots:SetPoint("TOP", p, "TOP", 0, -46)
 	p.Text = W.Text(p, "body", "text")
 	p.Text:SetJustifyH("CENTER")
+	p.Text:SetWordWrap(true)
+	p.Text:SetWidth(Engine.WIDTH - 60)
+	p.Text:SetSpacing(4)
 	p.Text:SetPoint("TOP", p.Title, "BOTTOM", 0, -14)
 	p.Go = W.Button(p, "", go, { primary = true, height = 32 })
 	p.Go:SetPoint("TOP", p.Text, "BOTTOM", 0, -20)
@@ -896,14 +933,29 @@ local function build()
 	p.Home:SetPoint("TOP", p.Go, "BOTTOM", 0, -12)
 	p.Choices = {}
 	for i = 1, 3 do
-		local b = W.Button(p, "", function() choose(i) end, { primary = true, height = 34, width = 250 })
-		b:SetPoint("TOP", p, "TOP", 0, -92 - (i - 1) * 86)
-		b.Pic = makeSlot(b, 34)
-		b.Pic:SetPoint("RIGHT", b, "LEFT", -8, 0)
-		b.Note = W.Text(b, "note", "text")
-		b.Note:SetPoint("TOP", b, "BOTTOM", 0, -6)
-		b.Note:SetJustifyH("CENTER")
-		b.Note:SetSpacing(4)
+		local b = CreateFrame("Button", nil, p)
+		b:SetWidth(CARD)
+		W.Color(W.Fill(b, "menuBg"), "menuBg")
+		local function edge(lit)
+			local cr, cg, cb = Theme.Color(lit and "accent" or "text")
+			Theme.Border(b, cr, cg, cb, lit and 1 or 0.2)
+		end
+		edge(false)
+		b:SetScript("OnEnter", function() edge(true) end)
+		b:SetScript("OnLeave", function() edge(false) end)
+		b:SetScript("OnHide", function() edge(false) end)
+		b:SetScript("OnClick", function() ns.SafeCall(choose, i) end)
+		b.Pic = makeSlot(b, 36)
+		b.Pic:EnableMouse(false) -- the card says it all, and is the button
+		b.Pic:SetPoint("TOPLEFT", b, "TOPLEFT", 10, -12)
+		b.Name = W.Text(b, "label", "text")
+		b.Name:SetPoint("TOPLEFT", b, "TOPLEFT", 54, -14)
+		b.Name:SetWidth(CARD - 74)
+		b.Rank = W.Text(b, "small", "textDim")
+		b.Rank:SetPoint("TOPLEFT", b, "TOPLEFT", 54, -32)
+		b.Key = W.Text(b, "label", "accent")
+		b.Key:SetPoint("TOPRIGHT", b, "TOPRIGHT", -8, -14)
+		b.Lines = {}
 		p.Choices[i] = b
 	end
 	f.Panel = p
