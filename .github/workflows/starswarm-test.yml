@@ -1,0 +1,59 @@
+# Publishes a test build of Starswarm as a pre-release, for people to download from the fork's releases page.
+# It runs when .github/starswarm-test-build.md changes: its first line names the build's number, the rest is
+# the release's notes. A number that has a release already is left alone.
+name: starswarm test build
+
+on:
+  push:
+    branches:
+      - claude/project-thread-o7abiy
+    paths:
+      - .github/starswarm-test-build.md
+      - .github/workflows/starswarm-test.yml
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    if: github.repository == 'combine-with-salt/polestar-arcade'
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+
+      - name: Read the build's number
+        id: build
+        run: |
+          number="$(sed -n '1s/^# Starswarm test build \([0-9][0-9]*\)$/\1/p' .github/starswarm-test-build.md)"
+          if [ -z "$number" ]; then
+            echo "error: the first line of .github/starswarm-test-build.md must be: # Starswarm test build <number>" >&2
+            exit 1
+          fi
+          echo "number=$number" >> "$GITHUB_OUTPUT"
+          if gh release view "starswarm-test-$number" >/dev/null 2>&1; then
+            echo "Build $number is published already."
+          else
+            echo "new=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Check and package
+        if: steps.build.outputs.new == 'true'
+        run: |
+          sudo apt-get update && sudo apt-get install -y lua5.1
+          find . -name '*.lua' -not -path './.git/*' -print0 | xargs -0 -n1 luac5.1 -p
+          lua5.1 tools/test_starswarm.lua 4
+          python3 .github/scripts/package.py
+          mv dist/Polestar_Arcade-*.zip "dist/Polestar_Arcade-starswarm-test-${{ steps.build.outputs.number }}.zip"
+
+      - name: Publish the pre-release
+        if: steps.build.outputs.new == 'true'
+        run: |
+          tail -n +2 .github/starswarm-test-build.md > dist/notes.md
+          gh release create "starswarm-test-${{ steps.build.outputs.number }}" \
+            "dist/Polestar_Arcade-starswarm-test-${{ steps.build.outputs.number }}.zip" \
+            --target "$GITHUB_SHA" \
+            --title "Starswarm test build ${{ steps.build.outputs.number }}" \
+            --notes-file dist/notes.md \
+            --prerelease
