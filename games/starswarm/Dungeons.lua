@@ -82,13 +82,13 @@ game.StarswarmMobs = {
 ---@type table<string, StarswarmBoss>
 game.StarswarmBosses = {
 	giantbat = { name = L["Giant Bat"], look = "giantbat", size = 150, color = { 0.72, 0.52, 1 },
-		r = 38, health = 2000, speed = 46, damage = 20, chase = 2.2,
+		r = 38, health = 2600, speed = 46, damage = 20, chase = 2.2,
 		moves = { { kind = "swoop", aim = 0.9, speed = 470 } } },
 	bonelord = { name = L["Bone Lord"], look = "giantskull", size = 120, color = { 0.9, 0.87, 0.75 },
-		r = 42, health = 3400, speed = 40, damage = 22, chase = 2.4,
+		r = 42, health = 4800, speed = 40, damage = 22, chase = 2.4,
 		moves = { { kind = "call", aim = 0.9, mob = "skull", count = 6 }, { kind = "slam", aim = 1.1, size = 125, damage = 30 } } },
 	pitlord = { name = L["Pit Lord"], look = "giantbrute", size = 136, color = { 0.95, 0.42, 0.35 },
-		r = 46, health = 5000, speed = 50, damage = 26, chase = 2,
+		r = 46, health = 7500, speed = 50, damage = 26, chase = 2,
 		moves = { { kind = "slam", aim = 1, size = 140, damage = 34 }, { kind = "swoop", aim = 0.8, speed = 500 },
 			{ kind = "call", aim = 0.8, mob = "imp", count = 5 } } },
 }
@@ -99,31 +99,31 @@ game.StarswarmDungeons = {
 	{
 		id = "roost", name = L["Bat Roost"], level = 1, boss = "giantbat",
 		floors = {
-			{ seconds = 60, tough = { 1, 1.5 }, every = { 0.8, 0.45 }, mobs = { { mob = "bat", weight = 3 }, { mob = "ghoul", weight = 1, after = 25 } } },
-			{ seconds = 60, tough = { 1.5, 2 }, every = { 0.55, 0.32 }, mobs = { { mob = "bat", weight = 3 }, { mob = "ghoul", weight = 2 } } },
-			{ seconds = 60, tough = { 2, 2.6 }, every = { 0.42, 0.24 }, mobs = { { mob = "bat", weight = 2 }, { mob = "ghoul", weight = 2 } } },
+			{ seconds = 60, tough = { 1, 1.5 }, every = { 0.64, 0.29 }, mobs = { { mob = "bat", weight = 3 }, { mob = "ghoul", weight = 1, after = 25 } } },
+			{ seconds = 60, tough = { 1.5, 2 }, every = { 0.44, 0.21 }, mobs = { { mob = "bat", weight = 3 }, { mob = "ghoul", weight = 2 } } },
+			{ seconds = 60, tough = { 2, 2.6 }, every = { 0.34, 0.16 }, mobs = { { mob = "bat", weight = 2 }, { mob = "ghoul", weight = 2 } } },
 		},
 	},
 	{
 		id = "crypt", name = L["Bone Crypt"], level = 2, boss = "bonelord",
 		floors = {
-			{ seconds = 60, tough = { 1, 1.4 }, every = { 0.75, 0.42 }, mobs = { { mob = "ghoul", weight = 2 }, { mob = "skull", weight = 1, after = 15 } } },
-			{ seconds = 60, tough = { 1.4, 1.9 }, every = { 0.5, 0.3 }, mobs = { { mob = "ghoul", weight = 2 }, { mob = "skull", weight = 2 } } },
-			{ seconds = 60, tough = { 1.9, 2.5 }, every = { 0.4, 0.22 }, mobs = { { mob = "skull", weight = 3 }, { mob = "ghoul", weight = 3 }, { mob = "brute", weight = 0.3, after = 20 } } },
+			{ seconds = 60, tough = { 1, 1.4 }, every = { 0.6, 0.27 }, mobs = { { mob = "ghoul", weight = 2 }, { mob = "skull", weight = 1, after = 15 } } },
+			{ seconds = 60, tough = { 1.4, 1.9 }, every = { 0.4, 0.2 }, mobs = { { mob = "ghoul", weight = 2 }, { mob = "skull", weight = 2 } } },
+			{ seconds = 60, tough = { 1.9, 2.5 }, every = { 0.32, 0.14 }, mobs = { { mob = "skull", weight = 3 }, { mob = "ghoul", weight = 3 }, { mob = "brute", weight = 0.3, after = 20 } } },
 		},
 	},
 	{
 		id = "pit", name = L["Ember Pit"], level = 3, boss = "pitlord",
 		floors = {
-			{ seconds = 60, tough = { 1, 1.5 }, every = { 0.7, 0.4 }, mobs = { { mob = "bat", weight = 2 }, { mob = "imp", weight = 1, after = 10 } } },
-			{ seconds = 60, tough = { 1.5, 2.1 }, every = { 0.48, 0.28 }, mobs = { { mob = "imp", weight = 3 }, { mob = "bat", weight = 1 }, { mob = "brute", weight = 0.3, after = 20 } } },
-			{ seconds = 60, tough = { 2.1, 2.9 }, every = { 0.38, 0.2 }, mobs = { { mob = "imp", weight = 4 }, { mob = "ghoul", weight = 2 }, { mob = "brute", weight = 0.5 } } },
+			{ seconds = 60, tough = { 1, 1.5 }, every = { 0.56, 0.26 }, mobs = { { mob = "bat", weight = 2 }, { mob = "imp", weight = 1, after = 10 } } },
+			{ seconds = 60, tough = { 1.5, 2.1 }, every = { 0.38, 0.18 }, mobs = { { mob = "imp", weight = 3 }, { mob = "bat", weight = 1 }, { mob = "brute", weight = 0.3, after = 20 } } },
+			{ seconds = 60, tough = { 2.1, 2.9 }, every = { 0.3, 0.13 }, mobs = { { mob = "imp", weight = 4 }, { mob = "ghoul", weight = 2 }, { mob = "brute", weight = 0.5 } } },
 		},
 	},
 	{
 		id = "endless", name = L["Endless"], level = 4, endless = true,
 		floors = {
-			{ seconds = 240, tough = { 1, 4.5 }, every = { 0.75, 0.15 }, mobs = { { mob = "bat", weight = 3 }, { mob = "ghoul", weight = 2, after = 15 },
+			{ seconds = 240, tough = { 1, 5 }, every = { 0.65, 0.13 }, mobs = { { mob = "bat", weight = 3 }, { mob = "ghoul", weight = 2, after = 15 },
 				{ mob = "skull", weight = 2, after = 45 }, { mob = "imp", weight = 2, after = 90 }, { mob = "brute", weight = 1, after = 75 } } },
 		},
 	},

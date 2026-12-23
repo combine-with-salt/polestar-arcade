@@ -30,6 +30,7 @@ local LOOKS = {
 	fan = { "fan", -6 },
 	gem = { "gem", -5, 12, { 0.35, 0.85, 1 } },
 	drop = { "drop", 0, 11, { 1, 0.3, 0.36 } },
+	flame = { "drop", 0, 15, { 1, 0.55, 0.15 } },
 	shard = { "shard", 1, 18, { 0.85, 0.95, 1 } },
 	strike = { "blade", 1 },
 	shot = { "dot", 2 },
@@ -38,6 +39,7 @@ local LOOKS = {
 for id, mob in pairs(game.StarswarmMobs) do LOOKS[id] = { mob.look, -3, mob.size, mob.color } end
 for id, boss in pairs(game.StarswarmBosses) do LOOKS[id] = { boss.look, -1, boss.size, boss.color } end
 local WARNING = { 1, 0.35, 0.35 }
+local GOLD = { 1, 0.82, 0.4 }
 
 -- How the numbers of Engine.Stats read.
 local WORDS = {
@@ -111,6 +113,10 @@ local function showStats(owner, classId, id, rank, locked)
 	for _, stat in ipairs(Engine.Stats(classId, id, math.max(1, rank))) do
 		local word, form = unpack(WORDS[stat[1]])
 		lines[#lines + 1] = { left = word, right = form:format(stat[2]) }
+	end
+	local mastery = what.mastery
+	if mastery then
+		lines[#lines + 1] = { L["Rank %d, %s: %s"]:format(most, mastery.name, mastery.note), GOLD[1], GOLD[2], GOLD[3], rank == most and 1 or 0.85 }
 	end
 	if rank > 0 and rank < most then
 		lines[#lines + 1] = { L["Next rank:"], 0.5, 0.88, 0.54 }
@@ -242,6 +248,7 @@ local function drawEnemy(e)
 			tex:SetVertexColor(c[1], c[2], c[3])
 		end
 	end
+	if e.fire then draw("flame", e.x + 5, e.y - Engine.ENEMIES[e.kind].r - 4) end
 	if e.markLeft > 0 then draw("drop", e.x, e.y - Engine.ENEMIES[e.kind].r - 6) end
 end
 
@@ -270,6 +277,11 @@ local function drawArena()
 	for _, fx in ipairs(run.effects) do
 		if fx.shape == "strike" then
 			drawSpell("strike", fx.x, fx.y, fx.size, fx.spell, 1 - fx.age):SetRotation(fx.age * 1.5 - 0.75 - fx.angle)
+		elseif fx.shape == "shatter" then
+			for n = 1, 8 do
+				local angle, far = n * math.pi / 4 + 0.3, fx.size * fx.age
+				draw("shard", fx.x + math.cos(angle) * far, fx.y + math.sin(angle) * far)
+			end
 		elseif fx.shape == "fan" then
 			drawSpell("fan", fx.x, fx.y, fx.size, fx.spell, 1 - fx.age):SetRotation(-fx.angle)
 		else
@@ -368,6 +380,12 @@ local function strip()
 		local slot = frame.Strip[n]
 		slot:Set(run.class, id, run.ranks[id])
 		slot.Rank:SetText(run.ranks[id])
+		-- Gold: mastered.
+		if Spells[id] and run.ranks[id] == Engine.MaxRank(id) then
+			slot.Rank:SetTextColor(unpack(GOLD))
+		else
+			slot.Rank:SetTextColor(1, 1, 1)
+		end
 		slot:Show()
 	end
 	for _, id in ipairs(Engine.CLASSES[run.class].spells) do show(id) end
@@ -409,9 +427,11 @@ local function panel()
 		button:SetShown(id and true or false)
 		if id then
 			local what, rank = about(run.class, id), run.ranks[id]
-			W.SetButtonText(button, rank > 0 and L["%d   %s, rank %d"]:format(i, what.name, rank + 1) or L["%d   %s, new"]:format(i, what.name))
+			local mastery = rank + 1 == Engine.MaxRank(id) and what.mastery
+			W.SetButtonText(button, mastery and L["%d   %s: %s"]:format(i, what.name, mastery.name) or rank > 0 and L["%d   %s, rank %d"]:format(i, what.name, rank + 1) or L["%d   %s, new"]:format(i, what.name))
 			button.Pic:Set(run.class, id, rank)
 			local note = id == "armor" and L["%s. Heals %d now"]:format(what.note, Engine.PickHeal(run.class)) or what.note
+			if mastery then note = ("|cffffd166%s|r"):format(L["Rank %d: %s"]:format(rank + 1, mastery.note)) end
 			button.Note:SetText(note .. "\n" .. changeLine(run.class, id, rank))
 		end
 	end
@@ -423,8 +443,10 @@ local function panel()
 	local showSpell = run.over and learned
 	p.Learned:SetShown(showSpell and true or false)
 	if showSpell then p.Learned:SetTexture(Spells[learned].icon) end
+	p.Slots:SetShown(choosing or false)
 	if choosing then
 		p.Title:SetText(L["Pick one"])
+		p.Slots:SetText(L["Spells: %d of %d"]:format(Engine.Spells(run), Engine.MAX_SPELLS))
 	else
 		local title, text, button = message()
 		p.Title:SetText(title)
@@ -782,7 +804,7 @@ local function build()
 	end
 	local rules = W.Text(f.Home, "note", "text")
 	rules:SetPoint("BOTTOM", f.Home, "BOTTOM", 0, 40)
-	rules:SetText(L["You only move: your spells cast themselves. Beat a boss to learn a new one."])
+	rules:SetText(L["You only move: your spells cast themselves. Hold up to %d, and take them to rank 5."]:format(Engine.MAX_SPELLS))
 	local help = W.Text(f.Home, "note", "textDim")
 	help:SetPoint("BOTTOM", f.Home, "BOTTOM", 0, 18)
 	help:SetText(L["Arrows or your movement keys: move   |   1 2 3: pick   |   P: pause   |   Esc: save and close"])
@@ -863,6 +885,8 @@ local function build()
 	p.Learned:SetPoint("TOP", p, "TOP", 0, -44)
 	p.Title = W.Text(p, "display", "title")
 	p.Title:SetJustifyH("CENTER")
+	p.Slots = W.Text(p, "note", "textDim")
+	p.Slots:SetPoint("TOP", p, "TOP", 0, -66)
 	p.Text = W.Text(p, "body", "text")
 	p.Text:SetJustifyH("CENTER")
 	p.Text:SetPoint("TOP", p.Title, "BOTTOM", 0, -14)

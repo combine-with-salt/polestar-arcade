@@ -57,7 +57,14 @@ local function live(run, move)
 				assert(not seen[id] and run.ranks[id] < E.MaxRank(id), "a bad upgrade offered")
 				seen[id] = true
 			end
-			assert(E.Choose(run, math.random(#run.choices)))
+			-- As a player does: mostly on with what it has, spells first.
+			local best, pick
+			for n, id in ipairs(run.choices) do
+				local score = run.ranks[id] + (Spells[id] and 1.5 or 0) + math.random() * 3
+				if not best or score > best then best, pick = score, n end
+			end
+			assert(E.Choose(run, pick))
+			assert(E.Spells(run) <= E.MAX_SPELLS, "too many spells")
 		else
 			assert(E.Tick(run, DT, move(run)))
 		end
@@ -165,10 +172,12 @@ for i, d in ipairs(Dungeons) do
 end
 local ALWAYS = { ring = "self", orbit = "self", zone = "crowd", mark = "nearest" }
 local EXTRA = { burst = "shot", follow = "shot", pierce = "shot", freeze = "ring fan", slow = "ring fan", finisher = "strike" }
+local DOES = { shatter = "shot", reseek = "shot", ignite = "shot", echo = "ring", spread = "ring", round = "fan", deepen = "fan", freeze = "zone",
+	drink = "orbit", rupture = "mark", again = "strike", crush = "strike" }
 for id, spell in pairs(Spells) do
 	local where = "spell " .. id
 	fields(where, spell, { name = "string", icon = "string", color = "table", note = "string", unlock = "string?", shape = "string", aim = "string", extra = "string",
-		damage = "number", every = "number", size = "number?", speed = "number?", arc = "number?", lasts = "number?", count = "number?", more = "number?" },
+		damage = "number", every = "number", size = "number?", speed = "number?", arc = "number?", lasts = "number?", count = "number?", more = "number?", mastery = "table" },
 		{ shape = "shot fan ring zone orbit mark strike", aim = "nearest toughest weakest crowd move self", extra = "burst follow pierce freeze slow finisher wide quick heavy" })
 	check(not ALWAYS[spell.shape] or ALWAYS[spell.shape] == spell.aim, where, "a %s can only aim at %s", spell.shape, tostring(ALWAYS[spell.shape]))
 	check(spell.aim ~= "move" or spell.shape == "fan", where, "only a fan can aim the way the player moves")
@@ -178,6 +187,15 @@ for id, spell in pairs(Spells) do
 	check(spell.shape ~= "fan" or spell.arc, where, "a fan needs arc")
 	local lasting = ({ zone = true, orbit = true, mark = true })[spell.shape] or spell.extra == "freeze" or spell.extra == "slow"
 	check(not lasting or spell.lasts, where, "needs lasts")
+	local mastery = spell.mastery or {}
+	fields(where .. ", mastery", mastery, { name = "string", note = "string", size = "number?", lasts = "number?", count = "number?", does = "string?" })
+	if mastery.does then
+		local on = check(DOES[mastery.does], where, "mastery: does is %s, which nothing knows", tostring(mastery.does)) and DOES[mastery.does]
+		check(not on or on == spell.shape, where, "mastery: %s is for a %s", mastery.does, tostring(on))
+	end
+	check(mastery.does or mastery.size or mastery.lasts or mastery.count, where, "the mastery changes nothing")
+	check(not mastery.size or spell.size, where, "mastery: size, but the spell has none")
+	check(not mastery.lasts or spell.lasts, where, "mastery: lasts, but the spell has none")
 	check(not spell.unlock or E.DUNGEONS[spell.unlock], where, "unlock: there is no dungeon %s", tostring(spell.unlock))
 end
 for _, class in ipairs(game.StarswarmClasses) do
@@ -274,7 +292,7 @@ assert(left.slow > 0 and left.hp < 500 and right.hp == 500)
 run = fresh("mage", "endless"); run.ranks.fireball, run.ranks.pyroblast, run.castIn.pyroblast, run.spawnIn = 0, 1, 0, 99
 left, right = enemy(run, "ghoul", run.x + 60, run.y, 400), enemy(run, "ghoul", run.x + 160, run.y, 900)
 for _ = 1, 30 do E.Tick(run, DT, 0, 0) end
-assert(left.hp == 280 and right.hp == 780)
+assert(left.hp == 400 - Spells.pyroblast.damage and right.hp == 900 - Spells.pyroblast.damage)
 run = fresh("warrior", "endless"); run.ranks.cleave, run.ranks.execute, run.ranks.mortalstrike, run.castIn.execute, run.castIn.mortalstrike = 0, 1, 1, 0, 0
 left, right = enemy(run, "ghoul", run.x + 60, run.y, 300), enemy(run, "ghoul", run.x - 60, run.y, 900)
 left.hp = 130
@@ -307,6 +325,107 @@ assert(ghoul.markLeft > 0 and ghoul.hp < 500 and run.spinLeft > 0)
 local blades = 0
 E.EachBlade(run, function() blades = blades + 1 end)
 assert(blades == 2)
+
+-- No more than four spells: with four, only what the run has is offered.
+run = fresh("mage", "endless"); run.ranks.frostnova, run.ranks.missiles, run.ranks.blizzard = 1, 1, 1
+for _ = 1, 40 do
+	run.xp = E.XPNeeded(run.rank)
+	run.choices = nil
+	E.Tick(run, DT, 0, 0)
+	for _, id in ipairs(run.choices or {}) do assert(id ~= "coneofcold" and id ~= "pyroblast", "a fifth spell offered") end
+end
+
+-- What each spell becomes at rank 5. One spell, ready to cast, and nothing else about.
+local function master(class, id, rank)
+	local r = fresh(class, "endless")
+	r.ranks[E.CLASSES[class].starter] = 0
+	r.ranks[id], r.castIn[id], r.spawnIn = rank or 5, 0, 99
+	return r
+end
+local function run_for(r, seconds) for _ = 1, seconds / DT do E.Tick(r, DT, 0, 0) end end
+for _, rank in ipairs({ 4, 5 }) do
+	local top = rank == 5
+	-- Fire on frozen: the one hit thaws, and one far outside the burst is hurt.
+	run = master("mage", "fireball", rank)
+	local ice, far = enemy(run, "ghoul", run.x + 60, run.y, 9000), enemy(run, "ghoul", run.x + 60, run.y + 70, 9000)
+	ice.frozen, far.frozen = 9, 0
+	run_for(run, 0.3)
+	assert((ice.frozen == 0) == top and (far.hp < 9000) == top, "shatter")
+	-- Echo: hurt twice by one cast.
+	run = master("mage", "frostnova", rank)
+	ice = enemy(run, "ghoul", run.x + 60, run.y, 9000)
+	run_for(run, 0.5)
+	local once = ice.hp
+	run_for(run, 0.5)
+	assert((ice.hp < once) == top, "echo")
+	-- Reseek: the volley outlives its kills, but not for ever.
+	run = master("mage", "missiles", rank); run.ranks.missiles = rank
+	for n = 1, 12 do enemy(run, "bat", run.x + 90, run.y - 60 + n * 10, 1) end
+	E.Tick(run, DT, 0, 0); run.castIn.missiles = 99
+	local volley = #run.shots
+	run_for(run, 3.5)
+	assert(run.kills > 0 and (run.kills > volley) == top and run.kills <= 2 * volley and #run.shots == 0, "reseek")
+	-- Whiteout freezes some.
+	run = master("mage", "blizzard", rank)
+	for n = 1, 10 do enemy(run, "ghoul", run.x + 100 + n, run.y, 9000) end
+	local froze = false
+	for _ = 1, 90 do
+		E.Tick(run, DT, 0, 0)
+		for _, e in ipairs(run.enemies) do froze = froze or e.frozen > 0 end
+	end
+	assert(froze == top, "freeze")
+	-- Flash Freeze: only what was slowed.
+	run = master("mage", "coneofcold", rank)
+	local slowed, not_yet = enemy(run, "ghoul", run.x + 60, run.y, 9000), enemy(run, "ghoul", run.x + 60, run.y + 20, 9000)
+	slowed.slow = 1
+	E.Tick(run, DT, 0, 0)
+	assert((slowed.frozen > 0) == top and not_yet.frozen == 0 and not_yet.slow > 0, "deepen")
+	-- Wildfire jumps to one that was not hit, and goes out.
+	run = master("mage", "pyroblast", rank)
+	local wood, twig = enemy(run, "ghoul", run.x + 60, run.y, 9000), enemy(run, "ghoul", run.x + 60, run.y + 42, 5000)
+	E.Tick(run, DT, 0, 0); run.castIn.pyroblast = 99
+	run_for(run, 1.5)
+	assert((wood.fire ~= nil) == top and (twig.hp < 5000) == top and E.Valid(run), "ignite")
+	run_for(run, 4)
+	assert(not wood.fire and not twig.fire, "a fire that never goes out")
+	-- Full Swing: behind the player too, the third time.
+	run = master("warrior", "cleave", rank)
+	enemy(run, "ghoul", run.x + 35, run.y, 9000).frozen = 9
+	local back = enemy(run, "ghoul", run.x - 55, run.y, 9000)
+	back.frozen = 9
+	run_for(run, 2.5)
+	assert((back.hp < 9000) == top, "round")
+	-- Aftershock: one bleeds, then all do.
+	run = master("warrior", "thunderclap", rank); run.ranks.rend, run.castIn.rend = 1, 99
+	local cut, whole = enemy(run, "ghoul", run.x + 60, run.y, 9000), enemy(run, "ghoul", run.x - 60, run.y, 9000)
+	cut.mark, cut.markLeft, cut.markIn = "rend", 3, 1
+	E.Tick(run, DT, 0, 0)
+	assert((whole.markLeft > 0) == top, "spread")
+	-- Bloodstorm heals on the bleeding.
+	run = master("warrior", "whirlwind", rank); run.ranks.rend, run.castIn.rend, run.hp = 1, 99, 50
+	cut = enemy(run, "ghoul", run.x + 60, run.y, 9000)
+	cut.mark, cut.markLeft, cut.markIn, cut.frozen = "rend", 9, 1, 9
+	run_for(run, 1.5)
+	assert((run.hp > 50) == top, "drink")
+	-- Rupture hurts the one next to it.
+	run = master("warrior", "rend", rank)
+	run.castIn.rend = 99
+	cut, whole = enemy(run, "ghoul", run.x + 60, run.y, 1), enemy(run, "ghoul", run.x + 95, run.y + 30, 9000)
+	cut.mark, cut.markLeft, cut.markIn = "rend", 3, 0
+	E.Tick(run, DT, 0, 0)
+	assert(run.kills == 1 and (whole.hp < 9000) == top, "rupture")
+	-- Sudden Death: at once again after a kill, not after a hit.
+	run = master("warrior", "execute", rank)
+	enemy(run, "ghoul", run.x + 60, run.y, 1)
+	E.Tick(run, DT, 0, 0)
+	assert((run.castIn.execute < 0.2) == top, "again")
+	-- Colossus: two, and double to the slowed.
+	run = master("warrior", "mortalstrike", rank)
+	slowed, whole = enemy(run, "ghoul", run.x + 60, run.y, 9000), enemy(run, "ghoul", run.x - 60, run.y, 8000)
+	slowed.slow = 1
+	E.Tick(run, DT, 0, 0)
+	assert((whole.hp < 8000) == top and (not top or (9000 - slowed.hp) == 2 * (8000 - whole.hp)), "crush")
+end
 
 -- The shield takes the hit first, slows the one that hit, and comes back; Blink makes the rest longer.
 run = fresh("mage"); run.ranks.fireball, run.ranks.armor, run.ranks.swift, run.shield = 0, 1, 1, 20
@@ -363,7 +482,7 @@ end
 local started, frames = os.clock(), 0
 local function average(class, dungeon, move)
 	local endless = E.DUNGEONS[dungeon].endless
-	local sum = { total = 0, won = 0, first = 0, deaths = 0, kills = 0, rank = 0, most = 0 }
+	local sum = { total = 0, won = 0, first = 0, deaths = 0, kills = 0, rank = 0, most = 0, top = 0 }
 	for seed = 1, RUNS do
 		math.randomseed(seed)
 		local r, deaths = fresh(class, dungeon), 0
@@ -374,11 +493,12 @@ local function average(class, dungeon, move)
 			E.Retry(r)
 		end
 		sum.total, sum.won, sum.first = sum.total + r.total, sum.won + (r.won and 1 or 0), sum.first + (r.won and deaths == 0 and 1 or 0)
+		for id in pairs(Spells) do sum.top = sum.top + ((r.ranks[id] or 0) == 5 and 1 or 0) end
 		sum.deaths, sum.kills, sum.rank = sum.deaths + deaths, sum.kills + r.kills, sum.rank + r.rank
 		frames = frames + r.total / DT
 	end
-	print(("%-8s %-8s%s %4.0f s  %3.0f%% cleared, %3.0f%% without a death  %4.1f deaths  %4.0f kills  %4.1f picks  at most %d enemies"):format(class, dungeon,
-		move == still and " still" or "      ", sum.total / RUNS, sum.won / RUNS * 100, sum.first / RUNS * 100, sum.deaths / RUNS, sum.kills / RUNS, sum.rank / RUNS - 1, sum.most))
+	print(("%-8s %-8s%s %4.0f s  %3.0f%% cleared, %3.0f%% without a death  %4.1f deaths  %4.0f kills  %4.1f picks  %3.1f at rank 5  at most %d enemies"):format(class, dungeon,
+		move == still and " still" or "      ", sum.total / RUNS, sum.won / RUNS * 100, sum.first / RUNS * 100, sum.deaths / RUNS, sum.kills / RUNS, sum.rank / RUNS - 1, sum.top / RUNS, sum.most))
 	return sum.first / RUNS
 end
 for _, class in ipairs(game.StarswarmClasses) do

@@ -66,10 +66,24 @@ It walks at the player for `chase` seconds, warns for `aim` seconds, does the ne
 ```lua
 	arcaneblast = { shape = "strike", aim = "nearest", extra = "heavy", damage = 60, every = 1.8, size = 120, unlock = "grove",
 		name = L["Arcane Blast"], icon = ICON .. "Spell_Arcane_Blast", color = { 0.8, 0.6, 1 },
-		note = L["Strikes the nearest enemy"] },
+		note = L["Strikes the nearest enemy"],
+		mastery = { name = L["Overload"], note = L["Strikes two at once"], count = 1 } },
 ```
 
 Then add its id to the class's `spells`, which has room for eight. `unlock` is the id of the dungeon whose boss teaches it; without `unlock`, the class has it from the start. The tooltips and the numbers shown at a level up are made from these fields.
+
+### Rank 5 and synergies
+
+At rank 5 a spell becomes its `mastery`. It can change a number (`size`, `lasts`, `count`) and add one new thing (`does`). Synergies come from states that enemies are in. Any spell may bring the state, and only the spell at rank 5 has to know what to do with it.
+
+| State | Brought by | What rank 5 spells do with it |
+|---|---|---|
+| Frozen | Frost Nova, Blizzard at rank 5, Cone of Cold at rank 5 | Fireball: it explodes (`shatter`). Mortal Strike: double damage (`crush`) |
+| Slowed | Cone of Cold, Thunder Clap, Frost Armor | Cone of Cold: it freezes (`deepen`). Mortal Strike: double damage (`crush`) |
+| Bleeding | Rend | Thunder Clap: all it hits bleed (`spread`). Whirlwind: cutting it heals you (`drink`). Rend: it bursts as it dies (`rupture`) |
+| On fire | Pyroblast at rank 5 (`ignite`) | The fire jumps to enemies close by |
+
+Keep a new one to a single sentence, like the ones above. If it needs a second, it is too much.
 
 ## A class
 

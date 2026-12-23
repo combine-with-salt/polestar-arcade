@@ -38,7 +38,7 @@ A survivors game with dungeons. You only move: your spells cast themselves while
 - **Mage** strikes from far away and is fragile. It begins with Fireball.
 - **Warrior** fights up close and is tough. It begins with Cleave.
 
-A dungeon is a few floors of mobs and a boss, the same for both classes. You keep your upgrades from floor to floor, and after a death. Beating the boss teaches your class a new spell and opens the next dungeon, where you start over with one spell. After the last dungeon comes an endless one. Each class keeps its own progress, for the whole account.
+A dungeon is a few floors of mobs and a boss, the same for both classes. You hold up to four spells, and at rank 5 each one changes: a Fireball makes frozen enemies explode, a Thunder Clap spreads bleeding. You keep your upgrades from floor to floor, and after a death. Beating the boss teaches your class a new spell and opens the next dungeon, where you start over with one spell. After the last dungeon comes an endless one. Each class keeps its own progress, for the whole account.
 
 Mobs, bosses, dungeons, spells and classes are plain data. [How to add your own](docs/starswarm.md).
 

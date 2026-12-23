@@ -31,6 +31,20 @@ local ICON = "Interface\\Icons\\"
 ---@field armor StarswarmArmor
 ---@field swift StarswarmSwift
 
+---What a spell becomes at rank 5. `size`, `lasts` and `count` change its numbers, `does` adds one new thing.
+---The ones that need a state (frozen, slowed, bleeding) are the synergies: any spell may bring the state.
+---@class StarswarmMastery
+---@field name string
+---@field note string
+---@field size number? times the size
+---@field lasts number? times the seconds
+---@field count number? this many more
+---@field does nil|"shatter"|"reseek"|"ignite"|"echo"|"spread"|"round"|"deepen"|"freeze"|"drink"|"rupture"|"again"|"crush"
+--- shot: shatter (a frozen enemy it hits explodes), reseek (with follow: a kill sends out another), ignite (fire that jumps to others);
+--- ring: echo (casts twice), spread (one bleeding enemy makes all it hits bleed); fan: round (every third is a full circle),
+--- deepen (freezes the slowed); zone: freeze (at random, those inside); orbit: drink (cutting the bleeding heals);
+--- mark: rupture (who dies with it bursts); strike: again (at once after a kill), crush (double to the slowed and frozen)
+
 ---A spell: a shape, an aim and one extra. One that hits many should hurt each less.
 ---@class StarswarmSpell
 ---@field name string
@@ -38,6 +52,7 @@ local ICON = "Interface\\Icons\\"
 ---@field color StarswarmColor
 ---@field note string what it does, in one line
 ---@field unlock string? the id of the dungeon that teaches it; without one it is there from the start
+---@field mastery StarswarmMastery
 ---@field shape "shot"|"fan"|"ring"|"zone"|"orbit"|"mark"|"strike"
 --- shot: flies out; fan: sweeps to one side at once; ring: bursts out around the player at once;
 --- zone: lies on the ground and hurts twice a second; orbit: circles the player for a while;
@@ -82,38 +97,50 @@ game.StarswarmClasses = {
 game.StarswarmSpells = {
 	fireball = { shape = "shot", aim = "nearest", extra = "burst", damage = 23, every = 0.7, speed = 340, size = 36,
 		name = L["Fireball"], icon = ICON .. "Spell_Fire_FlameBolt", color = { 1, 0.54, 0.24 },
-		note = L["Flies at the nearest enemy and bursts"] },
+		note = L["Flies at the nearest enemy and bursts"],
+		mastery = { name = L["Shatter"], note = L["A wider burst, and frozen enemies explode"], size = 1.3, does = "shatter" } },
 	frostnova = { shape = "ring", aim = "self", extra = "freeze", damage = 20, every = 3.4, size = 84, lasts = 1.4,
 		name = L["Frost Nova"], icon = ICON .. "Spell_Frost_FrostNova", color = { 0.5, 0.82, 1 },
-		note = L["Hurts and freezes everything around you"] },
+		note = L["Hurts and freezes everything around you"],
+		mastery = { name = L["Echo"], note = L["A second nova follows the first"], does = "echo" } },
 	missiles = { shape = "shot", aim = "nearest", extra = "follow", damage = 13, every = 1.3, speed = 290, count = 3, more = 0.5,
 		name = L["Arcane Missiles"], icon = ICON .. "Spell_Nature_StarFall", color = { 0.78, 0.6, 1 },
-		note = L["A quick volley that follows its target"] },
+		note = L["A quick volley that follows its target"],
+		mastery = { name = L["Seekers"], note = L["One more missile, and each kill sends out another"], count = 1, does = "reseek" } },
 	blizzard = { shape = "zone", aim = "crowd", extra = "wide", damage = 11, every = 4.5, size = 66, lasts = 3, unlock = "roost",
 		name = L["Blizzard"], icon = ICON .. "Spell_Frost_IceStorm", color = { 0.7, 0.9, 1 },
-		note = L["Ice rains on the thickest crowd"] },
-	coneofcold = { shape = "fan", aim = "move", extra = "slow", damage = 26, every = 2.2, size = 120, arc = 0.6, lasts = 2, unlock = "crypt",
+		note = L["Ice rains on the thickest crowd"],
+		mastery = { name = L["Whiteout"], note = L["Now and then freezes enemies inside it"], does = "freeze" } },
+	coneofcold = { shape = "fan", aim = "move", extra = "slow", damage = 30, every = 2.2, size = 120, arc = 0.6, lasts = 2, unlock = "crypt",
 		name = L["Cone of Cold"], icon = ICON .. "Spell_Frost_Glacier", color = { 0.6, 0.88, 1 },
-		note = L["Slows and hurts everything in the way you move"] },
-	pyroblast = { shape = "shot", aim = "toughest", extra = "pierce", damage = 120, every = 4.5, speed = 260, size = 15, unlock = "pit",
+		note = L["Slows and hurts everything in the way you move"],
+		mastery = { name = L["Flash Freeze"], note = L["Freezes enemies that are already slowed"], does = "deepen" } },
+	pyroblast = { shape = "shot", aim = "toughest", extra = "pierce", damage = 130, every = 4, speed = 260, size = 15, unlock = "pit",
 		name = L["Pyroblast"], icon = ICON .. "Spell_Fire_Fireball02", color = { 1, 0.4, 0.15 },
-		note = L["A huge fireball at the toughest enemy, through all in its way"] },
-	cleave = { shape = "fan", aim = "nearest", extra = "wide", damage = 19, every = 0.75, size = 74, arc = 1.05,
+		note = L["A huge fireball at the toughest enemy, through all in its way"],
+		mastery = { name = L["Wildfire"], note = L["Sets enemies on fire, and the fire jumps to others close by"], does = "ignite" } },
+	cleave = { shape = "fan", aim = "nearest", extra = "wide", damage = 17, every = 0.75, size = 74, arc = 1.05,
 		name = L["Cleave"], icon = ICON .. "Ability_Warrior_Cleave", color = { 1, 0.9, 0.7 },
-		note = L["A wide swing at the nearest enemies"] },
+		note = L["A wide swing at the nearest enemies"],
+		mastery = { name = L["Full Swing"], note = L["Every third swing goes all the way round"], does = "round" } },
 	thunderclap = { shape = "ring", aim = "self", extra = "slow", damage = 18, every = 3.2, size = 90, lasts = 2,
 		name = L["Thunder Clap"], icon = ICON .. "Spell_Nature_ThunderClap", color = { 1, 0.88, 0.45 },
-		note = L["Hurts and slows everything around you"] },
+		note = L["Hurts and slows everything around you"],
+		mastery = { name = L["Aftershock"], note = L["Slows for longer, and spreads bleeding to all it hits"], lasts = 1.5, does = "spread" } },
 	whirlwind = { shape = "orbit", aim = "self", extra = "quick", damage = 13, every = 4.2, size = 56, lasts = 2.2, count = 2, more = 0.5,
 		name = L["Whirlwind"], icon = ICON .. "Ability_Whirlwind", color = { 0.9, 0.92, 1 },
-		note = L["Blades spin around you for a moment"] },
+		note = L["Blades spin around you for a moment"],
+		mastery = { name = L["Bloodstorm"], note = L["One more blade, and cutting a bleeding enemy heals you"], count = 1, does = "drink" } },
 	rend = { shape = "mark", aim = "nearest", extra = "heavy", damage = 11, every = 1.6, size = 115, lasts = 4, count = 2, more = 0.5, unlock = "roost",
 		name = L["Rend"], icon = ICON .. "Ability_Gouge", color = { 1, 0.35, 0.4 },
-		note = L["Enemies near you keep bleeding"] },
+		note = L["Enemies near you keep bleeding"],
+		mastery = { name = L["Rupture"], note = L["Enemies that die bleeding burst and hurt the others"], does = "rupture" } },
 	execute = { shape = "strike", aim = "weakest", extra = "finisher", damage = 45, every = 1.8, size = 110, unlock = "crypt",
 		name = L["Execute"], icon = ICON .. "INV_Sword_48", color = { 1, 0.45, 0.35 },
-		note = L["Strikes the weakest enemy near you, and kills it if it is nearly dead"] },
+		note = L["Strikes the weakest enemy near you, and kills it if it is nearly dead"],
+		mastery = { name = L["Sudden Death"], note = L["After a kill it strikes again at once"], does = "again" } },
 	mortalstrike = { shape = "strike", aim = "toughest", extra = "heavy", damage = 110, every = 2.6, size = 105, unlock = "pit",
 		name = L["Mortal Strike"], icon = ICON .. "Ability_Warrior_SavageBlow", color = { 1, 0.75, 0.3 },
-		note = L["One heavy blow to the toughest enemy near you"] },
+		note = L["One heavy blow to the toughest enemy near you"],
+		mastery = { name = L["Colossus"], note = L["Strikes two at once, and slowed enemies take double"], count = 1, does = "crush" } },
 }
