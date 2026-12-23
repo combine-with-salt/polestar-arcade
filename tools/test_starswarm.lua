@@ -1,12 +1,13 @@
 -- Plays Starswarm's rules outside WoW: lua5.1 tools/test_starswarm.lua [runs] (from the repository's root).
--- The computer player also shows how the classes compare, level by level.
+-- First it checks every entry of Classes.lua and Dungeons.lua and says what is wrong with it; then the
+-- rules; then a computer player shows how the classes compare, dungeon by dungeon.
 Polestar = { L = setmetatable({}, { __index = function(_, key) return key end }) }
 local game = {}
-for _, file in ipairs({ "Classes", "Engine" }) do
+for _, file in ipairs({ "Classes", "Dungeons", "Engine" }) do
 	assert(loadfile("games/starswarm/" .. file .. ".lua"))("Polestar_Arcade", game)
 end
-local E, Spells, Levels = game.Starswarm, game.StarswarmSpells, game.StarswarmLevels
-local RUNS = tonumber((...)) or 30
+local E, Spells, Dungeons = game.Starswarm, game.StarswarmSpells, game.StarswarmDungeons
+local RUNS = tonumber((...)) or 20
 local DT = 1 / 30
 
 -- Goes for gems, and keeps the distance its class fights at; steps out of a boss's line.
@@ -19,7 +20,9 @@ local function steer(run)
 		local kind = E.ENEMIES[e.kind]
 		local far = math.max(1, math.sqrt(dx * dx + dy * dy) - kind.r)
 		if far < keep then x, y = x + dx / far * 40 / far, y + dy / far * 40 / far end
-		if e.mode == "aim" or e.mode == "swoop" then
+		local move = kind.moves and kind.moves[e.move]
+		if move and move.kind == "slam" and e.mode == "aim" and far < move.size then x, y = x + dx / far * 4, y + dy / far * 4 end
+		if move and move.kind == "swoop" and e.mode ~= "chase" then
 			local side = dx * -e.dy + dy * e.dx
 			local way = side >= 0 and 1 or -1
 			if math.abs(side) < 60 then x, y = x + -e.dy * way * 4, y + e.dx * way * 4 end
@@ -43,12 +46,11 @@ local function steer(run)
 end
 local function still() return 0, 0 end
 
-local BEATEN = { giantbat = true }
-local function play(class, level, seed, move)
-	math.randomseed(seed)
-	local run, most = E.New(class, level, level == "endless" and BEATEN or {}), 0
+-- One life: ends with a death or the boss.
+local function live(run, move)
+	local most = 0
 	run.paused = false
-	while not run.over and run.time < 900 do
+	while not run.over and run.total < 2400 do
 		if run.choices then
 			local seen = {}
 			for _, id in ipairs(run.choices) do
@@ -64,62 +66,240 @@ local function play(class, level, seed, move)
 		most = math.max(most, #run.enemies)
 	end
 	assert(E.Valid(run))
-	return run, most
+	return most
 end
 
-local function fresh(class) local run = E.New(class or "mage", 1, {}); run.paused = false; return run end
+-- Every dungeon before this one, cleared.
+local function before(dungeon)
+	local cleared = {}
+	for _, d in ipairs(Dungeons) do
+		if d.id == dungeon then return cleared end
+		cleared[d.id] = true
+	end
+	return cleared
+end
+
+local function fresh(class, dungeon)
+	local run = E.New(class or "mage", dungeon or "roost", before(dungeon or "roost"))
+	run.paused = false
+	return run
+end
 local function enemy(run, kind, x, y, hp)
 	local e = { kind = kind, x = x, y = y, hp = hp, full = hp, slow = 0, frozen = 0, bladeRest = 0, markLeft = 0, markIn = 0 }
+	if E.ENEMIES[kind] and E.ENEMIES[kind].moves then e.mode, e.modeIn, e.move, e.dx, e.dy = "chase", 99, 1, 0, 0 end
 	run.enemies[#run.enemies + 1] = e
 	return e
 end
 
--- Every class fills in the whole card, and every level names what exists.
-for _, class in ipairs(game.StarswarmClasses) do
-	assert(Spells[class.starter] and not Spells[class.starter].boss and class.armor.note and class.swift.note and class.feel)
-	for _, id in ipairs(class.spells) do assert(Spells[id] and Spells[id].note, id) end
+---------------------------------------------------------------------------
+-- The entries of Classes.lua and Dungeons.lua
+---------------------------------------------------------------------------
+
+local wrong = {}
+local function check(ok, where, ...)
+	if not ok then wrong[#wrong + 1] = where .. ": " .. string.format(...) end
+	return ok
 end
-for _, level in pairs(Levels) do
-	for _, s in ipairs(level.swarm) do assert(E.ENEMIES[s[1]]) end
-	assert(not level.boss or E.ENEMIES[level.boss].boss)
+-- Every field there and of its type; `one` lists the values a field may have.
+local function fields(where, entry, types, one)
+	for field, kind in pairs(types) do
+		local optional = kind:sub(-1) == "?"
+		local value = entry[field]
+		if not (optional and value == nil) then
+			check(type(value) == kind:gsub("%?", ""), where, "%s should be a %s, not %s", field, (kind:gsub("%?", "")), type(value))
+		end
+	end
+	for field in pairs(entry) do check(types[field], where, "nothing reads a field called %s", tostring(field)) end
+	for field, values in pairs(one or {}) do
+		check((" " .. values .. " "):find(" " .. tostring(entry[field]) .. " ", 1, true), where, "%s is %s, but can be: %s", field, tostring(entry[field]), values)
+	end
+end
+local function sprite(where, look)
+	local file = io.open("games/starswarm/Media/" .. tostring(look) .. ".tga", "rb")
+	if check(file, where, "there is no Media/%s.tga", tostring(look)) then file:close() end
+end
+local BODY = { name = "string", look = "string", size = "number", color = "table", r = "number", health = "number", speed = "number", damage = "number" }
+local function with(more)
+	local all = {}
+	for k, v in pairs(BODY) do all[k] = v end
+	for k, v in pairs(more) do all[k] = v end
+	return all
 end
 
+for id, mob in pairs(game.StarswarmMobs) do
+	local where = "mob " .. id
+	fields(where, mob, with({ xp = "number" }))
+	sprite(where, mob.look)
+	check(not game.StarswarmBosses[id], where, "a boss has the same id")
+end
+local NEEDS = { swoop = { "speed" }, slam = { "size", "damage" }, call = { "mob", "count" } }
+for id, boss in pairs(game.StarswarmBosses) do
+	local where = "boss " .. id
+	fields(where, boss, with({ chase = "number", moves = "table" }))
+	sprite(where, boss.look)
+	check(boss.moves and boss.moves[1], where, "needs at least one move")
+	for i, move in ipairs(boss.moves or {}) do
+		local at = where .. ", move " .. i
+		fields(at, move, { kind = "string", aim = "number", speed = "number?", size = "number?", damage = "number?", mob = "string?", count = "number?" }, { kind = "swoop slam call" })
+		for _, field in ipairs(NEEDS[move.kind] or {}) do check(move[field], at, "a %s needs %s", move.kind, field) end
+		check(not move.mob or game.StarswarmMobs[move.mob], at, "there is no mob %s", tostring(move.mob))
+	end
+end
+check(#Dungeons <= 6, "Dungeons.lua", "the class screen has room for six dungeons, the endless one included")
+for i, d in ipairs(Dungeons) do
+	local where = "dungeon " .. tostring(d.id or i)
+	fields(where, d, { id = "string", name = "string", level = "number", floors = "table", boss = "string?", endless = "boolean?" })
+	check(E.DUNGEONS[d.id] == d, where, "another dungeon has the same id")
+	check(d.endless and not d.boss or game.StarswarmBosses[d.boss], where, "there is no boss %s", tostring(d.boss))
+	check(d.floors and d.floors[1] and (not d.endless or #d.floors == 1), where, "needs a floor (an endless one: exactly one)")
+	for n, floor in ipairs(d.floors or {}) do
+		local at = where .. ", floor " .. n
+		fields(at, floor, { seconds = "number", tough = "table", every = "table", mobs = "table" })
+		check(floor.tough and #floor.tough == 2 and floor.every and #floor.every == 2, at, "tough and every each need two numbers")
+		check(floor.mobs and floor.mobs[1] and not floor.mobs[1].after, at, "the first mob must come from second 0 (no `after`)")
+		for _, m in ipairs(floor.mobs or {}) do
+			fields(at .. ", mob " .. tostring(m.mob), m, { mob = "string", weight = "number", after = "number?" })
+			check(game.StarswarmMobs[m.mob], at, "there is no mob %s", tostring(m.mob))
+		end
+	end
+end
+local ALWAYS = { ring = "self", orbit = "self", zone = "crowd", mark = "nearest" }
+local EXTRA = { burst = "shot", follow = "shot", pierce = "shot", freeze = "ring fan", slow = "ring fan", finisher = "strike" }
+for id, spell in pairs(Spells) do
+	local where = "spell " .. id
+	fields(where, spell, { name = "string", icon = "string", color = "table", note = "string", unlock = "string?", shape = "string", aim = "string", extra = "string",
+		damage = "number", every = "number", size = "number?", speed = "number?", arc = "number?", lasts = "number?", count = "number?", more = "number?" },
+		{ shape = "shot fan ring zone orbit mark strike", aim = "nearest toughest weakest crowd move self", extra = "burst follow pierce freeze slow finisher wide quick heavy" })
+	check(not ALWAYS[spell.shape] or ALWAYS[spell.shape] == spell.aim, where, "a %s can only aim at %s", spell.shape, tostring(ALWAYS[spell.shape]))
+	check(spell.aim ~= "move" or spell.shape == "fan", where, "only a fan can aim the way the player moves")
+	check(not EXTRA[spell.extra] or EXTRA[spell.extra]:find(spell.shape), where, "%s does nothing on a %s", spell.extra, spell.shape)
+	check(spell.size or spell.shape == "shot" and spell.extra ~= "burst" and spell.extra ~= "pierce", where, "needs size")
+	check(spell.shape ~= "shot" or spell.speed, where, "a shot needs speed")
+	check(spell.shape ~= "fan" or spell.arc, where, "a fan needs arc")
+	local lasting = ({ zone = true, orbit = true, mark = true })[spell.shape] or spell.extra == "freeze" or spell.extra == "slow"
+	check(not lasting or spell.lasts, where, "needs lasts")
+	check(not spell.unlock or E.DUNGEONS[spell.unlock], where, "unlock: there is no dungeon %s", tostring(spell.unlock))
+end
+for _, class in ipairs(game.StarswarmClasses) do
+	local where, teaches = "class " .. tostring(class.id), {}
+	fields(where, class, { id = "string", name = "string", color = "table", health = "number", feel = "string", starter = "string", spells = "table", armor = "table", swift = "table" })
+	fields(where .. ", armor", class.armor, { kind = "string", name = "string", icon = "string", note = "string" }, { kind = "shield leech" })
+	fields(where .. ", swift", class.swift, { kind = "string", name = "string", icon = "string", note = "string" }, { kind = "blink rage" })
+	check(#class.spells <= 8, where, "there is room for eight spells")
+	for _, id in ipairs(class.spells) do
+		if check(Spells[id], where, "there is no spell %s", tostring(id)) and Spells[id].unlock then teaches[Spells[id].unlock] = true end
+	end
+	check(Spells[class.starter] and not Spells[class.starter].unlock, where, "the starter must be a spell without unlock")
+	for _, d in ipairs(Dungeons) do check(d.endless or teaches[d.id], where, "no spell has unlock = \"%s\", so that boss teaches it nothing", tostring(d.id)) end
+end
+if wrong[1] then
+	print(table.concat(wrong, "\n"))
+	os.exit(1)
+end
+
+---------------------------------------------------------------------------
+-- The rules
+---------------------------------------------------------------------------
+
 -- Paused or choosing: nothing moves. One very long frame is one short step.
-local run = E.New("mage", 1, {})
+local run = E.New("mage", "roost", {})
 assert(not E.Tick(run, DT, 1, 0) and run.time == 0)
 run.paused, run.choices = false, { "fireball" }
 assert(not E.Tick(run, DT, 1, 0) and not E.Choose(run, 2) and E.Choose(run, 1) and run.ranks.fireball == 2)
 E.Tick(run, 30, 0, 0)
 assert(run.time < 0.1)
 
--- A level begins with one spell; a boss's spell joins the picks once it is beaten.
+-- A dungeon begins with one spell; what a cleared one taught joins the picks, and is in the first of them.
 for class, id in pairs({ mage = "blizzard", warrior = "rend" }) do
-	local before, after, had = E.New(class, 1, {}), E.New(class, 1, BEATEN), 0
-	assert(before.ranks[id] == nil and after.ranks[id] == 0)
-	for spell, rank in pairs(after.ranks) do had = had + rank end
+	local none, one, had = E.New(class, "roost", {}), E.New(class, "crypt", { roost = 300 }, id), 0
+	assert(none.ranks[id] == nil and one.ranks[id] == 0 and one.new == id and E.Valid(one))
+	for _, rank in pairs(one.ranks) do had = had + rank end
 	assert(had == 1)
+	one.paused, one.xp = false, E.XPNeeded(1)
+	E.Tick(one, DT, 0, 0)
+	assert(one.choices[1] == id and not one.new)
 end
+
+-- Upgrades and the swarm go on from floor to floor; the boss comes after the last one, and ends it.
+run = fresh("warrior"); run.ranks.cleave, run.ranks.whirlwind, run.time = 3, 2, 59.99
+enemy(run, "ghoul", 5, 5, 500)
+E.Tick(run, DT, 0, 0)
+assert(run.floor == 2 and run.time < 1 and run.ranks.cleave == 3 and run.ranks.whirlwind == 2 and run.enemies[1].hp > 400)
+run.floor, run.time = 3, 59.99
+E.Tick(run, DT, 0, 0)
+assert(run.floor == 3 and run.bossCame and E.Boss(run).kind == "giantbat" and not run.over)
+-- A death keeps every upgrade and starts the floor again, without the boss.
+run.hp, run.over = 0, true
+E.Retry(run)
+assert(run.floor == 3 and run.time == 0 and run.hp == 120 and run.ranks.cleave == 3 and not run.over and not E.Boss(run) and E.Valid(run))
+run.paused, run.time = false, 59.99
+E.Tick(run, DT, 0, 0)
+E.Boss(run).hp = 0
+E.Tick(run, DT, 0, 0)
+assert(run.over and run.won)
+
+-- Each upgrade costs more than the last, and by more.
+for rank = 2, 40 do assert(E.XPNeeded(rank) - E.XPNeeded(rank - 1) >= 3) end
+
+-- The boss's other moves: a slam hits those near it, a call brings mobs.
+for i, near in ipairs({ true, false }) do
+	run = fresh("warrior", "crypt"); run.castIn.cleave, run.spawnIn = 99, 99
+	local boss = enemy(run, "bonelord", 100, 190, 5000)
+	run.x, run.y = near and 190 or 400, 190
+	boss.mode, boss.modeIn, boss.move = "aim", 0.01, 2
+	E.Tick(run, DT, 0, 0)
+	assert(run.hp == (near and 90 or 120) and boss.mode == "chase", i)
+	boss.mode, boss.modeIn, boss.move = "aim", 0.01, 1
+	E.Tick(run, DT, 0, 0)
+	assert(#run.enemies == 7 and E.Valid(run))
+end
+
+-- Every stat of every upgrade changes or stays between ranks, and at least one gets better.
+for _, class in ipairs(game.StarswarmClasses) do
+	for id in pairs(E.New(class.id, "endless", before("endless")).ranks) do
+		for rank = 1, E.MaxRank(id) - 1 do
+			local a, b, better = E.Stats(class.id, id, rank), E.Stats(class.id, id, rank + 1), false
+			assert(#a == #b and #a > 0)
+			for i = 1, #a do better = better or a[i][2] ~= b[i][2] end
+			assert(better, id)
+		end
+	end
+end
+
+-- Cone of Cold goes the way the player moved, Pyroblast flies through, Execute finishes, Mortal Strike takes the toughest.
+run = fresh("mage", "endless"); run.ranks.fireball, run.ranks.coneofcold, run.castIn.coneofcold, run.face = 0, 1, 0, math.pi
+local left, right = enemy(run, "ghoul", run.x - 80, run.y, 500), enemy(run, "ghoul", run.x + 60, run.y, 500)
+E.Tick(run, DT, 0, 0)
+assert(left.slow > 0 and left.hp < 500 and right.hp == 500)
+run = fresh("mage", "endless"); run.ranks.fireball, run.ranks.pyroblast, run.castIn.pyroblast, run.spawnIn = 0, 1, 0, 99
+left, right = enemy(run, "ghoul", run.x + 60, run.y, 400), enemy(run, "ghoul", run.x + 160, run.y, 900)
+for _ = 1, 30 do E.Tick(run, DT, 0, 0) end
+assert(left.hp == 280 and right.hp == 780)
+run = fresh("warrior", "endless"); run.ranks.cleave, run.ranks.execute, run.ranks.mortalstrike, run.castIn.execute, run.castIn.mortalstrike = 0, 1, 1, 0, 0
+left, right = enemy(run, "ghoul", run.x + 60, run.y, 300), enemy(run, "ghoul", run.x - 60, run.y, 900)
+left.hp = 130
+E.Tick(run, DT, 0, 0)
+assert(run.kills == 1 and right.hp == 790)
 
 -- Frost Nova freezes, Thunder Clap slows, and a boss can't be frozen in place.
 run = fresh("mage"); run.ranks.fireball, run.ranks.frostnova, run.castIn.frostnova = 0, 1, 0
-local ghoul, bat = enemy(run, "ghoul", run.x + 60, run.y, 50), enemy(run, "giantbat", run.x - 100, run.y, 500)
-bat.mode, bat.modeIn, bat.dx, bat.dy = "chase", 9, 0, 0
+local ghoul, bat = enemy(run, "ghoul", run.x + 60, run.y, 500), enemy(run, "giantbat", run.x - 100, run.y, 500)
 E.Tick(run, DT, 0, 0)
-assert(ghoul.frozen > 0 and ghoul.hp < 50)
+assert(ghoul.frozen > 0 and ghoul.hp < 500)
 local gx, bx = ghoul.x, bat.x
 E.Tick(run, DT, 0, 0)
 assert(ghoul.x == gx and bat.x ~= bx)
 run = fresh("warrior"); run.ranks.thunderclap, run.castIn.thunderclap = 1, 0
-ghoul = enemy(run, "ghoul", run.x + 60, run.y, 50)
+ghoul = enemy(run, "ghoul", run.x + 60, run.y, 500)
 E.Tick(run, DT, 0, 0)
 assert(ghoul.slow > 0 and ghoul.frozen == 0)
 
 -- Cleave hits its side only, Rend bleeds, Whirlwind's blades stop again.
 run = fresh("warrior"); run.castIn.cleave = 0
-local front, back = enemy(run, "ghoul", run.x + 40, run.y, 50), enemy(run, "ghoul", run.x - 60, run.y, 50)
+local front, back = enemy(run, "ghoul", run.x + 40, run.y, 500), enemy(run, "ghoul", run.x - 60, run.y, 500)
 E.Tick(run, DT, 0, 0)
-assert(front.hp < 50 and back.hp == 50)
-run = E.New("warrior", 1, BEATEN); run.paused = false
+assert(front.hp < 500 and back.hp == 500)
+run = fresh("warrior", "crypt")
 run.ranks.cleave, run.ranks.rend, run.ranks.whirlwind, run.castIn.rend, run.castIn.whirlwind = 0, 1, 1, 0, 0
 ghoul = enemy(run, "ghoul", run.x + 100, run.y, 500)
 E.Tick(run, DT, 0, 0)
@@ -130,7 +310,7 @@ assert(blades == 2)
 
 -- The shield takes the hit first, slows the one that hit, and comes back; Blink makes the rest longer.
 run = fresh("mage"); run.ranks.fireball, run.ranks.armor, run.ranks.swift, run.shield = 0, 1, 1, 20
-ghoul = enemy(run, "ghoul", run.x, run.y, 50)
+ghoul = enemy(run, "ghoul", run.x, run.y, 500)
 E.Tick(run, DT, 0, 0)
 assert(run.hp == 70 and run.shield == 8 and ghoul.slow > 0 and run.rest == 1.5)
 run.enemies, run.spawnIn = {}, 99
@@ -153,44 +333,61 @@ E.Tick(run, DT, 0, 0)
 assert(run.rank > 2 and not run.choices)
 
 -- A save that makes no sense, or the first version's, is turned down.
-assert(E.Valid(E.New("mage", 1, {})) and E.Valid(E.New("warrior", "endless", BEATEN)) and not E.Valid(nil) and not E.Valid({}))
+assert(E.Valid(E.New("mage", "roost", {})) and E.Valid(fresh("warrior", "endless")) and not E.Valid(nil) and not E.Valid({}))
 for i, spoil in ipairs({
 	function(r) r.hp = "full" end,
 	function(r) r.x = 0 / 0 end,
 	function(r) r.class = "bard" end,
-	function(r) r.level = 44 end,
+	function(r) r.dungeon = "attic" end,
+	function(r) r.floor = 9 end,
+	function(r) r.new = "blizzard" end,
 	function(r) r.ranks.frostnova = 99 end,
 	function(r) r.ranks.cleave = 1 end,
 	function(r) r.castIn = {} end,
 	function(r) enemy(r, "dragon", 1, 1, 1) end,
-	function(r) enemy(r, "giantbat", 1, 1, 1) end,
+	function(r) enemy(r, "giantbat", 1, 1, 1).move = 7 end,
+	function(r) enemy(r, "giantbat", 1, 1, 1).mode = "nap" end,
 	function(r) r.shots[1] = { x = 1, y = 1, spell = "fireball" } end,
 	function(r) r.zones[1] = { x = 1, y = 1, left = 1, tickIn = 1, spell = "blizzard" } end,
 	function(r) r.choices = { "wings" } end,
 }) do
-	local r = E.New("mage", 1, {})
+	local r = E.New("mage", "roost", {})
 	spoil(r)
 	assert(not E.Valid(r), "spoiled save " .. i .. " accepted")
 end
 
--- Whole runs.
+---------------------------------------------------------------------------
+-- Whole dungeons, played on after each death
+---------------------------------------------------------------------------
+
 local started, frames = os.clock(), 0
-local function average(class, level, move)
-	local sum = { time = 0, won = 0, kills = 0, rank = 0, most = 0 }
+local function average(class, dungeon, move)
+	local endless = E.DUNGEONS[dungeon].endless
+	local sum = { total = 0, won = 0, first = 0, deaths = 0, kills = 0, rank = 0, most = 0 }
 	for seed = 1, RUNS do
-		local r, most = play(class, level, seed, move)
-		sum.time, sum.won, sum.kills, sum.rank = sum.time + r.time, sum.won + (r.won and 1 or 0), sum.kills + r.kills, sum.rank + r.rank
-		sum.most = math.max(sum.most, most)
-		frames = frames + r.time / DT
+		math.randomseed(seed)
+		local r, deaths = fresh(class, dungeon), 0
+		while true do
+			sum.most = math.max(sum.most, live(r, move))
+			if r.won or endless or deaths == 12 then break end
+			deaths = deaths + 1
+			E.Retry(r)
+		end
+		sum.total, sum.won, sum.first = sum.total + r.total, sum.won + (r.won and 1 or 0), sum.first + (r.won and deaths == 0 and 1 or 0)
+		sum.deaths, sum.kills, sum.rank = sum.deaths + deaths, sum.kills + r.kills, sum.rank + r.rank
+		frames = frames + r.total / DT
 	end
-	print(("%-8s %-8s%s %4.0f s  %3.0f%% won  %4.0f kills  %4.1f picks  at most %d enemies"):format(class, level, move == still and " still" or "      ",
-		sum.time / RUNS, sum.won / RUNS * 100, sum.kills / RUNS, sum.rank / RUNS - 1, sum.most))
-	return sum.won / RUNS, sum.time / RUNS
+	print(("%-8s %-8s%s %4.0f s  %3.0f%% cleared, %3.0f%% without a death  %4.1f deaths  %4.0f kills  %4.1f picks  at most %d enemies"):format(class, dungeon,
+		move == still and " still" or "      ", sum.total / RUNS, sum.won / RUNS * 100, sum.first / RUNS * 100, sum.deaths / RUNS, sum.kills / RUNS, sum.rank / RUNS - 1, sum.most))
+	return sum.first / RUNS
 end
 for _, class in ipairs(game.StarswarmClasses) do
-	for level = 1, #Levels do average(class.id, level, steer) end
-	average(class.id, "endless", steer)
-	assert(average(class.id, 3, still) < 0.2, "level 3 won without moving")
+	for _, d in ipairs(Dungeons) do average(class.id, d.id, steer) end
 end
 print(("%.3f ms a frame"):format((os.clock() - started) * 1000 / frames))
+for _, class in ipairs(game.StarswarmClasses) do
+	local r = fresh(class.id)
+	live(r, still)
+	assert(not r.won, "a dungeon cleared without moving")
+end
 print("ok")

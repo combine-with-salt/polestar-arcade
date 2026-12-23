@@ -2,9 +2,9 @@
 -- GPL-3.0-only, as Polestar: see LICENSE-GPL-3.0.txt in the addon's folder.
 -- The rules, with nothing of the client in them (tools/test_starswarm.lua plays them outside WoW).
 -- One arena, positions in pixels from its top left, y downward. The player only moves; the spells of
--- Classes.lua cast themselves. A run is a table of plain numbers, strings and lists, so it saves as it is.
+-- Classes.lua cast themselves, and Dungeons.lua fills the arena. A run is a table of plain numbers, strings and lists, so it saves as it is.
 local _, game = ...
-local Spells, Levels = game.StarswarmSpells, game.StarswarmLevels
+local Spells = game.StarswarmSpells
 local Engine = {}
 game.Starswarm = Engine
 
@@ -25,65 +25,121 @@ local HURT_REST = 0.5     -- seconds without damage after a hit
 local PICK_REST = 0.8     -- and after an upgrade is picked
 local BLINK = 1           -- what the Mage's swift option adds to the first
 local SHIELD_BACK = 8     -- seconds without a hit until a shield is whole again
+local SHIELD_HEAL, LEECH_HEAL = 25, 50 -- health back as a health option is picked
+local FLOOR_HEAL = 0.3   -- of full health, as the next floor begins
 local RAGE_REACH = 110
 local BOSS_EDGE = 26      -- how near a wall a swoop ends, so the boss stays in sight
 local BOSS_SPAWN = 1.3    -- seconds between enemies while a boss is there
+local FINISH = 0.3        -- the share of health under which a finisher kills (not a boss)
 
-local ENEMIES = {
-	bat = { r = 9, hp = 1, speed = 88, damage = 8, xp = 1 },
-	ghoul = { r = 12, hp = 3, speed = 58, damage = 12, xp = 2 },
-	brute = { r = 19, hp = 16, speed = 40, damage = 22, xp = 8 },
-	-- Chases, stops to take aim (the window draws the line), then swoops along it to the wall.
-	giantbat = { r = 38, hp = 135, speed = 46, damage = 20, xp = 0, boss = true, chase = 2.2, aim = 0.9, swoop = 470 },
-}
+local function byId(list)
+	local map = {}
+	for _, entry in ipairs(list) do map[entry.id] = entry end
+	return map
+end
+local CLASSES, DUNGEONS = byId(game.StarswarmClasses), byId(game.StarswarmDungeons)
+Engine.CLASSES, Engine.DUNGEONS = CLASSES, DUNGEONS
+
+-- Mobs and bosses by id; only a boss has `moves`.
+local ENEMIES = {}
+for id, mob in pairs(game.StarswarmMobs) do ENEMIES[id] = mob end
+for id, boss in pairs(game.StarswarmBosses) do ENEMIES[id] = boss end
 Engine.ENEMIES = ENEMIES
-
-local CLASSES = {}
-for _, class in ipairs(game.StarswarmClasses) do CLASSES[class.id] = class end
-Engine.CLASSES = CLASSES
 
 local MAX_RANK = { armor = 4, swift = 3, magnet = 3 } -- a spell: 5
 function Engine.MaxRank(id) return MAX_RANK[id] or 5 end
 
-function Engine.XPNeeded(level) return 4 + level * 3 end
+-- The gems for the next upgrade: more for each one already had.
+function Engine.XPNeeded(rank) return floor(5 + 3 * rank + 0.35 * rank * rank) end
 
-function Engine.MaxHP(run)
-	local class = CLASSES[run.class]
-	return class.health + (class.armor.kind == "leech" and 25 * run.ranks.armor or 0)
-end
+local function healthAt(class, rank) return class.health + (class.armor.kind == "leech" and 25 * rank or 0) end
+local function shieldAt(class, rank) return class.armor.kind == "shield" and rank > 0 and 10 + 10 * rank or 0 end
+local function leechAt(rank) return 0.25 * rank end
+local function speedAt(rank) return 0.1 * rank end
+local function rageAt(rank) return 0.06 * rank end
+local function pullAt(rank) return 45 + 35 * rank end
+local function damageAt(id, rank) return Spells[id].damage * (1 + 0.4 * (rank - 1)) end
+local function everyAt(id, rank) return Spells[id].every * 0.93 ^ (rank - 1) end
+local function countAt(id, rank) return floor((Spells[id].count or 1) + (Spells[id].more or 0) * (rank - 1)) end
+local function sizeAt(id, rank) return Spells[id].size and Spells[id].size * (1 + 0.07 * (rank - 1)) end
 
-function Engine.MaxShield(run)
-	if CLASSES[run.class].armor.kind ~= "shield" or run.ranks.armor == 0 then return 0 end
-	return 10 + 10 * run.ranks.armor
+function Engine.PickHeal(classId) return CLASSES[classId].armor.kind == "leech" and LEECH_HEAL or SHIELD_HEAL end
+function Engine.MaxHP(run) return healthAt(CLASSES[run.class], run.ranks.armor) end
+function Engine.MaxShield(run) return shieldAt(CLASSES[run.class], run.ranks.armor) end
+function Engine.Floor(run) return DUNGEONS[run.dungeon].floors[run.floor] end
+
+-- What an upgrade does at a rank, for the window to show: { key, value } in the order to show them.
+-- The keys and how they read are WORDS in Window.lua.
+local SIZE_WORD = { shot = "burst", fan = "reach", ring = "radius", zone = "radius", mark = "reach", strike = "reach" }
+local COUNT_WORD = { shot = "shots", orbit = "blades", mark = "targets" }
+function Engine.Stats(classId, id, rank)
+	local class, spell, list = CLASSES[classId], Spells[id], {}
+	local function add(key, value)
+		if key and value then list[#list + 1] = { key, value } end
+	end
+	if id == "magnet" then
+		add("pull", pullAt(rank))
+	elseif id == "swift" then
+		add("speed", speedAt(rank) * 100)
+		if class.swift.kind == "rage" then add("rage", rageAt(rank) * 100) else add("blink", BLINK) end
+	elseif id == "armor" then
+		if class.armor.kind == "leech" then
+			add("health", healthAt(class, rank))
+			add("leech", leechAt(rank))
+		else
+			add("shield", shieldAt(class, rank))
+			add("back", SHIELD_BACK)
+		end
+	else
+		local ticks = spell.shape == "zone" or spell.shape == "mark"
+		add(ticks and "tick" or "damage", damageAt(id, rank))
+		add("every", everyAt(id, rank))
+		if spell.count then add(COUNT_WORD[spell.shape], countAt(id, rank)) end
+		add(spell.extra == "pierce" and "width" or SIZE_WORD[spell.shape], sizeAt(id, rank))
+		if spell.extra == "finisher" then add("finish", FINISH * 100) end
+		add((spell.extra == "freeze" or spell.extra == "slow") and spell.extra or "lasts", spell.lasts)
+	end
+	return list
 end
 
 -- A spell's numbers at the rank the run has it.
-local function damageOf(run, id) return Spells[id].damage * (1 + 0.4 * (run.ranks[id] - 1)) end
-local function everyOf(run, id) return Spells[id].every * 0.93 ^ (run.ranks[id] - 1) end
-local function countOf(run, id) return floor((Spells[id].count or 1) + (Spells[id].more or 0) * (run.ranks[id] - 1)) end
-function Engine.SizeOf(run, id) return Spells[id].size * (1 + 0.07 * (run.ranks[id] - 1)) end
+local function damageOf(run, id) return damageAt(id, run.ranks[id]) end
+local function everyOf(run, id) return everyAt(id, run.ranks[id]) end
+local function countOf(run, id) return countAt(id, run.ranks[id]) end
+function Engine.SizeOf(run, id) return sizeAt(id, run.ranks[id]) end
 local sizeOf = Engine.SizeOf
 
--- beaten: the bosses this class has beaten, by kind; their spells are among the picks.
-function Engine.New(classId, level, beaten)
+-- cleared: the dungeons this class has cleared, by id; the spells they teach are among the picks.
+-- new: a spell just learned (or nil); the first upgrade offers it.
+function Engine.New(classId, dungeonId, cleared, new)
 	local class = CLASSES[classId]
 	local run = {
-		class = classId, level = level, time = 0, kills = 0, rank = 1, xp = 0,
-		hp = class.health, shield = 0, shieldIn = 0, x = W / 2, y = H / 2,
+		class = classId, dungeon = dungeonId, floor = 1, time = 0, total = 0, kills = 0, rank = 1, xp = 0,
+		hp = class.health, shield = 0, shieldIn = 0, x = W / 2, y = H / 2, face = 0,
 		ranks = { armor = 0, swift = 0, magnet = 0 }, castIn = {},
 		enemies = {}, shots = {}, zones = {}, gems = {}, effects = {},
 		spawnIn = 0.5, rest = 0, spin = 0, spinLeft = 0,
 		paused = true, over = false, won = false, bossCame = false,
 	}
 	for _, id in ipairs(class.spells) do
-		local boss = Spells[id].boss
-		if not boss or beaten[boss] then
+		local unlock = Spells[id].unlock
+		if not unlock or cleared[unlock] then
 			run.ranks[id] = 0
 			run.castIn[id] = 0.4
 		end
 	end
 	run.ranks[class.starter] = 1
+	if new and run.ranks[new] == 0 then run.new = new end
 	return run
+end
+
+-- After a death: the same floor from its start, with every upgrade kept.
+function Engine.Retry(run)
+	run.enemies, run.shots, run.zones, run.gems, run.effects = {}, {}, {}, {}, {}
+	run.time, run.spawnIn, run.rest, run.spinLeft = 0, 0.5, 0, 0
+	run.x, run.y = W / 2, H / 2
+	run.hp, run.shield = Engine.MaxHP(run), Engine.MaxShield(run)
+	run.paused, run.over, run.bossCame = true, false, false
 end
 
 local function number(v) return type(v) == "number" and v == v and v > -1e9 and v < 1e9 end
@@ -104,11 +160,14 @@ local function each(list, test)
 	return true
 end
 
+local MODES = { chase = true, aim = true, swoop = true }
+
 -- Is this a run this version can go on with? (A saved file may be edited, cut short or another version's.)
 function Engine.Valid(run)
-	if not numbers(run, "time", "kills", "rank", "xp", "hp", "shield", "shieldIn", "x", "y", "spawnIn", "rest", "spin", "spinLeft") then return false end
+	if not numbers(run, "time", "total", "floor", "face", "kills", "rank", "xp", "hp", "shield", "shieldIn", "x", "y", "spawnIn", "rest", "spin", "spinLeft") then return false end
 	local class = CLASSES[run.class]
-	if not class or not Levels[run.level] or type(run.ranks) ~= "table" or type(run.castIn) ~= "table" then return false end
+	local dungeon = DUNGEONS[run.dungeon]
+	if not class or not dungeon or not dungeon.floors[run.floor] or type(run.ranks) ~= "table" or type(run.castIn) ~= "table" then return false end
 	local own = {}
 	for _, id in ipairs(class.spells) do own[id] = true end
 	for id, rank in pairs(run.ranks) do
@@ -117,11 +176,13 @@ function Engine.Valid(run)
 		if own[id] and not number(run.castIn[id]) then return false end
 	end
 	if not (run.ranks.armor and run.ranks.swift and run.ranks.magnet and run.ranks[class.starter]) then return false end
+	if run.new ~= nil and not run.ranks[run.new] then return false end
 	local function known(id) return own[id] and run.ranks[id] ~= nil end
 	return each(run.enemies, function(e)
 		if not numbers(e, "x", "y", "hp", "full", "slow", "frozen", "bladeRest", "markLeft", "markIn") or not ENEMIES[e.kind] then return false end
 		if e.mark ~= nil and not known(e.mark) then return false end
-		return not ENEMIES[e.kind].boss or numbers(e, "modeIn", "dx", "dy") and type(e.mode) == "string"
+		local moves = ENEMIES[e.kind].moves
+		return not moves or numbers(e, "modeIn", "dx", "dy") and moves[e.move] ~= nil and MODES[e.mode] == true
 	end) and each(run.shots, function(s) return numbers(s, "x", "y", "dx", "dy", "left") and known(s.spell) end)
 		and each(run.zones, function(z) return numbers(z, "x", "y", "left", "tickIn") and known(z.spell) end)
 		and each(run.gems, function(g) return numbers(g, "x", "y", "xp") end)
@@ -131,7 +192,7 @@ end
 -- The boss on the field, or nil.
 function Engine.Boss(run)
 	for _, e in ipairs(run.enemies) do
-		if ENEMIES[e.kind].boss then return e end
+		if ENEMIES[e.kind].moves then return e end
 	end
 end
 
@@ -150,37 +211,45 @@ end
 -- The swarm
 ---------------------------------------------------------------------------
 
+-- How far the floor is: 0 as it begins, 1 as it ends; an endless one goes on past 1.
+local function progress(run)
+	local share = run.time / Engine.Floor(run).seconds
+	return DUNGEONS[run.dungeon].endless and share or min(1, share)
+end
+
 local function add(run, kind, x, y)
-	local level = Levels[run.level]
-	local hp = ENEMIES[kind].hp
-	if not ENEMIES[kind].boss then hp = hp * level.tough * (1 + run.time / level.ramp) end
+	local boss, hp = ENEMIES[kind].moves ~= nil, ENEMIES[kind].health
+	if not boss then
+		local tough = Engine.Floor(run).tough
+		hp = hp * (tough[1] + (tough[2] - tough[1]) * progress(run))
+	end
 	local e = { kind = kind, x = x, y = y, hp = hp, full = hp, slow = 0, frozen = 0, bladeRest = 0, markLeft = 0, markIn = 0 }
-	if ENEMIES[kind].boss then e.mode, e.modeIn, e.dx, e.dy = "chase", ENEMIES[kind].chase, 0, 0 end
+	if boss then e.mode, e.modeIn, e.move, e.dx, e.dy = "chase", ENEMIES[kind].chase, #ENEMIES[kind].moves, 0, 0 end
 	run.enemies[#run.enemies + 1] = e
 end
 
 local function pickKind(run)
-	local swarm, total = Levels[run.level].swarm, 0
-	for _, s in ipairs(swarm) do
-		if run.time >= s[2] then total = total + s[3] end
+	local mobs, total = Engine.Floor(run).mobs, 0
+	for _, m in ipairs(mobs) do
+		if run.time >= (m.after or 0) then total = total + m.weight end
 	end
 	local roll = random() * total
-	for _, s in ipairs(swarm) do
-		if run.time >= s[2] then
-			roll = roll - s[3]
-			if roll <= 0 then return s[1] end
+	for _, m in ipairs(mobs) do
+		if run.time >= (m.after or 0) then
+			roll = roll - m.weight
+			if roll <= 0 then return m.mob end
 		end
 	end
-	return swarm[1][1]
+	return mobs[1].mob
 end
 
 local function near(run, x, y, reach) return (x - run.x) ^ 2 + (y - run.y) ^ 2 < reach * reach end
 
 local function spawn(run, dt)
-	local level = Levels[run.level]
 	run.spawnIn = run.spawnIn - dt
 	if run.spawnIn > 0 then return end
-	run.spawnIn = level.from + (level.to - level.from) * min(1, run.time / level.length)
+	local every = Engine.Floor(run).every
+	run.spawnIn = every[1] + (every[2] - every[1]) * min(1, progress(run))
 	if run.bossCame then run.spawnIn = BOSS_SPAWN end
 	if #run.enemies >= MAX_ENEMIES then return end
 	local x, y
@@ -197,8 +266,38 @@ local function spawn(run, dt)
 	add(run, pickKind(run), x, y)
 end
 
+-- A hit on the player: the shield takes it first.
+local function hitPlayer(run, damage)
+	local kept = min(run.shield, damage)
+	run.shield, run.shieldIn = run.shield - kept, SHIELD_BACK
+	run.hp = run.hp - (damage - kept)
+	run.rest = HURT_REST
+	if run.ranks.swift > 0 and CLASSES[run.class].swift.kind == "blink" then run.rest = run.rest + BLINK end
+	if run.hp <= 0 then run.hp, run.over = 0, true end
+end
+
+-- What a boss does as its aim runs out. One that takes a while sets a mode of its own.
+local MOVES = {}
+
+function MOVES.swoop(_, e) e.mode, e.modeIn = "swoop", 1.5 end
+
+function MOVES.slam(run, e, move)
+	effect(run, "ring", e.x, e.y, move.size)
+	if run.rest <= 0 and near(run, e.x, e.y, move.size + PLAYER_R * 0.5) then hitPlayer(run, move.damage) end
+end
+
+function MOVES.call(run, e, move)
+	for n = 1, move.count do
+		local angle, far = n * 2 * pi / move.count, ENEMIES[e.kind].r + 25
+		if #run.enemies < MAX_ENEMIES then
+			add(run, move.mob, max(0, min(W, e.x + cos(angle) * far)), max(0, min(H, e.y + sin(angle) * far)))
+		end
+	end
+end
+
 local function moveBoss(run, e, dt)
 	local kind = ENEMIES[e.kind]
+	local move = kind.moves[e.move]
 	e.modeIn = e.modeIn - dt
 	local dx, dy = run.x - e.x, run.y - e.y
 	local far = max(1, sqrt(dx * dx + dy * dy))
@@ -208,11 +307,17 @@ local function moveBoss(run, e, dt)
 		if far > 20 then
 			e.x, e.y = e.x + dx / far * kind.speed * pace * dt, e.y + dy / far * kind.speed * pace * dt
 		end
-		if e.modeIn <= 0 then e.mode, e.modeIn, e.dx, e.dy = "aim", kind.aim, dx / far, dy / far end
+		if e.modeIn <= 0 then
+			e.move = e.move % #kind.moves + 1
+			e.mode, e.modeIn, e.dx, e.dy = "aim", kind.moves[e.move].aim, dx / far, dy / far
+		end
 	elseif e.mode == "aim" then
-		if e.modeIn <= 0 then e.mode, e.modeIn = "swoop", 1.5 end
+		if e.modeIn <= 0 then
+			e.mode, e.modeIn = "chase", kind.chase
+			MOVES[move.kind](run, e, move)
+		end
 	else
-		local x, y = e.x + e.dx * kind.swoop * dt, e.y + e.dy * kind.swoop * dt
+		local x, y = e.x + e.dx * move.speed * dt, e.y + e.dy * move.speed * dt
 		e.x, e.y = max(BOSS_EDGE, min(W - BOSS_EDGE, x)), max(BOSS_EDGE, min(H - BOSS_EDGE, y))
 		if e.modeIn <= 0 or x ~= e.x or y ~= e.y then e.mode, e.modeIn = "chase", kind.chase end
 	end
@@ -221,7 +326,7 @@ end
 local function moveEnemies(run, dt)
 	local list = run.enemies
 	for _, e in ipairs(list) do
-		if ENEMIES[e.kind].boss then
+		if ENEMIES[e.kind].moves then
 			moveBoss(run, e, dt)
 		elseif e.frozen == 0 then
 			local dx, dy = run.x - e.x, run.y - e.y
@@ -246,7 +351,7 @@ local function moveEnemies(run, dt)
 			local reach = (ar + ENEMIES[b.kind].r) * 0.85
 			local dx, dy = b.x - a.x, b.y - a.y
 			if dx < reach and dx > -reach and dy < reach and dy > -reach
-				and not (ENEMIES[a.kind].boss or ENEMIES[b.kind].boss) then
+				and not (ENEMIES[a.kind].moves or ENEMIES[b.kind].moves) then
 				local far = sqrt(dx * dx + dy * dy)
 				if far < reach then
 					if far < 0.01 then dx, far = 1, 1 end
@@ -280,9 +385,9 @@ local function bury(run)
 			local kind = ENEMIES[e.kind]
 			run.kills = run.kills + 1
 			if class.armor.kind == "leech" then
-				run.hp = min(Engine.MaxHP(run), run.hp + 0.25 * run.ranks.armor)
+				run.hp = min(Engine.MaxHP(run), run.hp + leechAt(run.ranks.armor))
 			end
-			if kind.boss then
+			if kind.moves then
 				run.over, run.won = true, true
 			elseif #run.gems < MAX_GEMS then
 				run.gems[#run.gems + 1] = { x = e.x, y = e.y, xp = kind.xp }
@@ -329,10 +434,28 @@ local function chill(e, spell)
 	end
 end
 
+-- The enemy a spell aims at: `by` scores each one within reach, and the least wins.
+local BY = {
+	toughest = function(e) return -e.hp end,
+	weakest = function(e) return e.hp / e.full end,
+}
+local function aimed(run, aim, reach)
+	local by = BY[aim]
+	if not by then return nearest(run, run, reach) end
+	local least, target
+	for _, e in ipairs(run.enemies) do
+		if e.hp > 0 and (not reach or near(run, e.x, e.y, reach + ENEMIES[e.kind].r)) then
+			local score = by(e)
+			if not least or score < least then least, target = score, e end
+		end
+	end
+	return target
+end
+
 local CAST = {}
 
 function CAST.shot(run, id, spell)
-	local target = nearest(run, run)
+	local target = aimed(run, spell.aim)
 	if not target then return false end
 	local angle = atan2(target.y - run.y, target.x - run.x)
 	local count = countOf(run, id)
@@ -346,16 +469,27 @@ function CAST.fan(run, id, spell)
 	local size = sizeOf(run, id)
 	local target = nearest(run, run, size + 12)
 	if not target then return false end
-	local angle, damage = atan2(target.y - run.y, target.x - run.x), damageOf(run, id)
+	local angle = spell.aim == "move" and run.face or atan2(target.y - run.y, target.x - run.x)
 	for _, e in ipairs(run.enemies) do
 		local reach = size + ENEMIES[e.kind].r
 		if near(run, e.x, e.y, reach) then
 			local turn = (atan2(e.y - run.y, e.x - run.x) - angle + pi) % (2 * pi) - pi
 			-- Touching the player counts whatever its side.
-			if (turn < spell.arc and turn > -spell.arc) or near(run, e.x, e.y, ENEMIES[e.kind].r + PLAYER_R) then hurt(e, damage) end
+			if (turn < spell.arc and turn > -spell.arc) or near(run, e.x, e.y, ENEMIES[e.kind].r + PLAYER_R) then
+				hurt(e, damageOf(run, id))
+				chill(e, spell)
+			end
 		end
 	end
 	effect(run, "fan", run.x, run.y, size, id, angle)
+end
+
+function CAST.strike(run, id, spell)
+	local target = aimed(run, spell.aim, sizeOf(run, id))
+	if not target then return false end
+	hurt(target, damageOf(run, id))
+	if spell.extra == "finisher" and not ENEMIES[target.kind].moves and target.hp < target.full * FINISH then target.hp = 0 end
+	effect(run, "strike", target.x, target.y, ENEMIES[target.kind].r + 12, id, atan2(target.y - run.y, target.x - run.x))
 end
 
 function CAST.ring(run, id, spell)
@@ -421,17 +555,27 @@ local function moveShots(run, dt)
 		s.x, s.y = s.x + s.dx * spell.speed * dt, s.y + s.dy * spell.speed * dt
 		local gone = s.left <= 0 or s.x < 0 or s.y < 0 or s.x > W or s.y > H
 		if not gone then
+			local pierce = spell.extra == "pierce"
+			local r = pierce and sizeOf(run, s.spell) or SHOT_R
 			for _, e in ipairs(run.enemies) do
-				local reach = ENEMIES[e.kind].r + SHOT_R
+				local reach = ENEMIES[e.kind].r + r
 				if e.hp > 0 and (e.x - s.x) ^ 2 + (e.y - s.y) ^ 2 < reach * reach then
-					hurt(e, damageOf(run, s.spell))
-					if spell.extra == "burst" then
-						local size = sizeOf(run, s.spell)
-						hurtAround(run, s.x, s.y, size, damageOf(run, s.spell) * 0.5, e)
-						effect(run, "ring", s.x, s.y, size, s.spell)
+					if pierce then
+						-- Once each: it needs less than this to fly through.
+						if (e.pierceRest or 0) <= run.total then
+							e.pierceRest = run.total + 1
+							hurt(e, damageOf(run, s.spell))
+						end
+					else
+						hurt(e, damageOf(run, s.spell))
+						if spell.extra == "burst" then
+							local size = sizeOf(run, s.spell)
+							hurtAround(run, s.x, s.y, size, damageOf(run, s.spell) * 0.5, e)
+							effect(run, "ring", s.x, s.y, size, s.spell)
+						end
+						gone = true
+						break
 					end
-					gone = true
-					break
 				end
 			end
 		end
@@ -498,13 +642,13 @@ end
 
 function Engine.Speed(run)
 	local rank = run.ranks.swift
-	local gain = 0.1 * rank
+	local gain = speedAt(rank)
 	if rank > 0 and CLASSES[run.class].swift.kind == "rage" then
 		local close = 0
 		for _, e in ipairs(run.enemies) do
 			if near(run, e.x, e.y, RAGE_REACH) then close = close + 1 end
 		end
-		gain = gain + min(0.06 * rank, 0.03 * close)
+		gain = gain + min(rageAt(rank), 0.03 * close)
 	end
 	return SPEED * (1 + gain)
 end
@@ -512,6 +656,7 @@ end
 local function movePlayer(run, dt, dx, dy)
 	local length = sqrt(dx * dx + dy * dy)
 	if length == 0 then return end
+	run.face = atan2(dy, dx)
 	local step = Engine.Speed(run) * dt / length
 	run.x = max(PLAYER_R, min(W - PLAYER_R, run.x + dx * step))
 	run.y = max(PLAYER_R, min(H - PLAYER_R, run.y + dy * step))
@@ -533,17 +678,11 @@ local function touch(run, dt)
 			if run.shield > 0 then e.slow = max(e.slow, 2) end
 		end
 	end
-	if worst == 0 then return end
-	local kept = min(run.shield, worst)
-	run.shield, run.shieldIn = run.shield - kept, SHIELD_BACK
-	run.hp = run.hp - (worst - kept)
-	run.rest = HURT_REST
-	if run.ranks.swift > 0 and CLASSES[run.class].swift.kind == "blink" then run.rest = run.rest + BLINK end
-	if run.hp <= 0 then run.hp, run.over = 0, true end
+	if worst > 0 then hitPlayer(run, worst) end
 end
 
 local function gems(run, dt)
-	local pull = 45 + 35 * run.ranks.magnet
+	local pull = pullAt(run.ranks.magnet)
 	for i = #run.gems, 1, -1 do
 		local g = run.gems[i]
 		local dx, dy = run.x - g.x, run.y - g.y
@@ -569,6 +708,13 @@ local function offer(run)
 	consider("swift")
 	consider("magnet")
 	local choices = {}
+	-- The spell the last boss taught comes first.
+	if run.new then
+		for i, id in ipairs(open) do
+			if id == run.new then choices[1] = table.remove(open, i); break end
+		end
+		run.new = nil
+	end
 	while #choices < 3 and #open > 0 do
 		choices[#choices + 1] = table.remove(open, random(#open))
 	end
@@ -591,15 +737,16 @@ end
 function Engine.Tick(run, dt, dx, dy)
 	if run.paused or run.over or run.choices then return false end
 	dt = min(dt, MAX_STEP)
-	run.time = run.time + dt
-	local level = Levels[run.level]
-	if run.time >= level.length and not level.endless and not run.bossCame then
-		if not level.boss then
-			run.time, run.over, run.won = level.length, true, true
-			return true
+	run.time, run.total = run.time + dt, run.total + dt
+	local dungeon = DUNGEONS[run.dungeon]
+	if run.time >= Engine.Floor(run).seconds and not dungeon.endless and not run.bossCame then
+		if dungeon.floors[run.floor + 1] then
+			run.floor, run.time = run.floor + 1, 0
+			run.hp = min(Engine.MaxHP(run), run.hp + FLOOR_HEAL * Engine.MaxHP(run))
+		else
+			run.bossCame = true
+			add(run, dungeon.boss, run.x < W / 2 and W or 0, H / 2)
 		end
-		run.bossCame = true
-		add(run, level.boss, run.x < W / 2 and W or 0, H / 2)
 	end
 	for i = #run.effects, 1, -1 do
 		local fx = run.effects[i]
@@ -609,6 +756,7 @@ function Engine.Tick(run, dt, dx, dy)
 	spawn(run, dt)
 	movePlayer(run, dt, dx, dy)
 	moveEnemies(run, dt)
+	if run.over then return true end
 	castSpells(run, dt)
 	moveShots(run, dt)
 	tickZones(run, dt)
@@ -630,8 +778,7 @@ function Engine.Choose(run, n)
 	run.choices = nil
 	run.ranks[id] = run.ranks[id] + 1
 	if id == "armor" then
-		local leech = CLASSES[run.class].armor.kind == "leech"
-		run.hp = min(Engine.MaxHP(run), run.hp + (leech and 50 or 25))
+		run.hp = min(Engine.MaxHP(run), run.hp + Engine.PickHeal(run.class))
 		run.shield = Engine.MaxShield(run)
 	end
 	run.rest = max(run.rest, PICK_REST)

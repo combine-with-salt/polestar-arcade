@@ -33,12 +33,14 @@ Falling blocks, the modern way: a ghost piece, Next and Hold, wall kicks, combos
 
 ### Starswarm, by combine-with-salt (in testing)
 
-A survivors game with levels. You only move: your spells cast themselves while the swarm closes in. Pick up gems to choose one of three upgrades.
+A survivors game with dungeons. You only move: your spells cast themselves while the swarm closes in. Pick up gems to choose one of three upgrades.
 
-- **Mage** strikes from far away and is fragile: Fireball, Frost Nova and Arcane Missiles, with Frost Armor and Blink.
-- **Warrior** fights up close and is tough: Cleave, Thunder Clap and Whirlwind, with Bloodthirst and Berserker Rage.
+- **Mage** strikes from far away and is fragile. It begins with Fireball.
+- **Warrior** fights up close and is tough. It begins with Cleave.
 
-Levels 1 and 2 are survival rounds, and level 3 ends in a boss. Beating it teaches the class a new spell (Blizzard or Rend) and opens endless mode. Every level starts with one spell. Each class keeps its own progress, for the whole account.
+A dungeon is a few floors of mobs and a boss, the same for both classes. You keep your upgrades from floor to floor, and after a death. Beating the boss teaches your class a new spell and opens the next dungeon, where you start over with one spell. After the last dungeon comes an endless one. Each class keeps its own progress, for the whole account.
+
+Mobs, bosses, dungeons, spells and classes are plain data. [How to add your own](docs/starswarm.md).
 
 Polestar's flight card doesn't list it yet. To open it, type this in chat, or put it in a macro:
 
@@ -133,5 +135,5 @@ The addon is this repository's root: `Polestar_Arcade.toc`, the Freedoom engine 
 
 - **Checks:** every push runs `luac5.1 -p` on all Lua files, checks that every file the TOC lists exists, and test-builds the zip (`.github/workflows/ci.yml`).
 - **Releases:** set `## Version` in the TOC, add that version's section to `CHANGELOG.md`, and push the tag `v<version>`. `.github/workflows/release.yml` builds `Polestar_Arcade-<version>.zip` with its `SHA256SUMS` and publishes the GitHub release. It also uploads to CurseForge when the `CF_API_TOKEN` secret and the `CF_PROJECT_ID` variable are set.
-- **Starswarm:** `lua5.1 tools/test_starswarm.lua` plays its rules outside WoW, and `python3 tools/starswarm_media.py` redraws its sprites (needs Pillow).
+- **Starswarm:** `lua5.1 tools/test_starswarm.lua` checks its dungeons and classes and plays them outside WoW, and `python3 tools/starswarm_media.py` redraws its sprites (needs Pillow).
 - **Rebuilding Freedoom's assets** is only needed to change the levels. Everything the game needs is committed. The Python scripts in `tools/` (`build_assets.py`, then `subset.py`) turn Freedoom Phase 1's `freedoom1.wad` (0.13.0) and id Software's `linuxdoom-1.10` tables into `data/`, `maps/`, `tex/` and `snd/`.

@@ -61,6 +61,16 @@ def brute(d):
     d.polygon(points((20, 46), (26, 43), (32, 46), (38, 43), (44, 46), (32, 52)), fill=DARK)
 
 
+def skull(d):
+    d.rectangle([20 * OVER, 40 * OVER, 44 * OVER, 58 * OVER], fill=SHADE)
+    dot(d, 32, 28, 24, WHITE)
+    dot(d, 22, 29, 6.5, DARK)
+    dot(d, 42, 29, 6.5, DARK)
+    d.polygon(points((32, 36), (36, 44), (28, 44)), fill=DARK)
+    for x in (27, 37):
+        d.rectangle([(x - 1) * OVER, 50 * OVER, (x + 1) * OVER, 58 * OVER], fill=DARK)
+
+
 def gem(d):
     d.polygon(points((32, 2), (54, 32), (32, 62), (10, 32)), fill=SHADE)
     d.polygon(points((32, 2), (32, 62), (10, 32)), fill=WHITE)
@@ -76,11 +86,13 @@ def ring(d):
     d.ellipse([OVER, OVER, 255 * OVER, 255 * OVER], outline=WHITE, width=6 * OVER)
 
 
-def giant_bat(d):
-    """The bat drawn on a canvas four times as wide, so a boss is not a blur."""
-    small = Image.new("RGBA", (SIZE * OVER, SIZE * OVER), (255, 255, 255, 0))
-    bat(ImageDraw.Draw(small))
-    d._image.paste(small.resize(d._image.size, Image.LANCZOS))
+def giant(paint):
+    """A mob drawn on a canvas four times as wide, so a boss is not a blur."""
+    def draw(d):
+        small = Image.new("RGBA", (SIZE * OVER, SIZE * OVER), (255, 255, 255, 0))
+        paint(ImageDraw.Draw(small))
+        d._image.paste(small.resize(d._image.size, Image.LANCZOS))
+    return draw
 
 
 def fan(d):
@@ -105,8 +117,9 @@ def shard(d):
     d.polygon(points((44, 2), (40, 34), (20, 62), (24, 30)), fill=WHITE)
 
 
-BIG = {"ring", "fan", "giantbat"}
-SPRITES = {"star": star, "bat": bat, "ghoul": ghoul, "brute": brute, "gem": gem, "dot": bolt, "ring": ring, "giantbat": giant_bat, "fan": fan,
+BIG = {"ring", "fan", "giantbat", "giantskull", "giantbrute"}
+SPRITES = {"star": star, "bat": bat, "ghoul": ghoul, "brute": brute, "gem": gem, "dot": bolt, "ring": ring, "fan": fan, "skull": skull,
+           "giantbat": giant(bat), "giantskull": giant(skull), "giantbrute": giant(brute),
            "blade": blade, "drop": drop, "shard": shard}
 
 
