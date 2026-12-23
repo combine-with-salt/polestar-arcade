@@ -55,5 +55,6 @@ games\skyjewels\SkyJewelsBoard.lua
 games\skyjewels\SkyJewels.lua
 games\tetris\Engine.lua
 games\tetris\Window.lua
+games\starswarm\Classes.lua
 games\starswarm\Engine.lua
 games\starswarm\Window.lua

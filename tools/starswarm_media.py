@@ -71,25 +71,49 @@ def bolt(d):
     dot(d, 32, 32, 20, WHITE)
 
 
-def moon(d):
-    dot(d, 32, 32, 28, WHITE)
-    dot(d, 22, 24, 6, SHADE)
-    dot(d, 41, 36, 8, SHADE)
-    dot(d, 26, 46, 4, SHADE)
-
-
 def ring(d):
     dot(d, 128, 128, 127, (255, 255, 255, 40))
     d.ellipse([OVER, OVER, 255 * OVER, 255 * OVER], outline=WHITE, width=6 * OVER)
 
 
-SPRITES = {"star": star, "bat": bat, "ghoul": ghoul, "brute": brute, "gem": gem, "dot": bolt, "moon": moon, "ring": ring}
+def giant_bat(d):
+    """The bat drawn on a canvas four times as wide, so a boss is not a blur."""
+    small = Image.new("RGBA", (SIZE * OVER, SIZE * OVER), (255, 255, 255, 0))
+    bat(ImageDraw.Draw(small))
+    d._image.paste(small.resize(d._image.size, Image.LANCZOS))
+
+
+def fan(d):
+    """A swing to the right, sixty degrees to each side, about the middle."""
+    box = [OVER, OVER, 255 * OVER, 255 * OVER]
+    d.pieslice(box, -60, 60, fill=(255, 255, 255, 70))
+    d.arc(box, -60, 60, fill=WHITE, width=12 * OVER)
+
+
+def blade(d):
+    """Edge outward, to the right."""
+    d.polygon(points((24, 4), (48, 18), (54, 32), (48, 46), (24, 60), (36, 32)), fill=SHADE)
+    d.polygon(points((34, 11), (48, 18), (54, 32), (48, 46), (34, 53), (44, 32)), fill=WHITE)
+
+
+def drop(d):
+    d.polygon(points((32, 2), (50, 36), (14, 36)), fill=WHITE)
+    dot(d, 32, 42, 19, WHITE)
+
+
+def shard(d):
+    d.polygon(points((44, 2), (40, 34), (20, 62), (24, 30)), fill=WHITE)
+
+
+BIG = {"ring", "fan", "giantbat"}
+SPRITES = {"star": star, "bat": bat, "ghoul": ghoul, "brute": brute, "gem": gem, "dot": bolt, "ring": ring, "giantbat": giant_bat, "fan": fan,
+           "blade": blade, "drop": drop, "shard": shard}
 
 
 def main():
     os.makedirs(OUT, exist_ok=True)
     for name, paint in SPRITES.items():
-        size = 256 if name == "ring" else SIZE
+        size = 256 if name in BIG else SIZE
         # Clear white, not clear black: the edges would darken as the picture is scaled down.
         img = Image.new("RGBA", (size * OVER, size * OVER), (255, 255, 255, 0))
         paint(ImageDraw.Draw(img))

@@ -31,9 +31,14 @@ Your level is saved per character.
 
 Falling blocks, the modern way: a ghost piece, Next and Hold, wall kicks, combos and back-to-back bonuses. It speeds up every ten lines. Tetris also plays with a gamepad. Your run and your best score are kept for the whole account, so you can carry on with another character on the next flight.
 
-### Starswarm, by combine-with-salt (first version, in testing)
+### Starswarm, by combine-with-salt (in testing)
 
-A three-minute survivors game. You only move: your weapons fire on their own while the swarm closes in. Pick up gems to level up and choose one of three upgrades: star bolts, moons, nova, swiftness, magnet or vigor. Your run and your best are kept for the whole account.
+A survivors game with levels. You only move: your spells cast themselves while the swarm closes in. Pick up gems to choose one of three upgrades.
+
+- **Mage** strikes from far away and is fragile: Fireball, Frost Nova and Arcane Missiles, with Frost Armor and Blink.
+- **Warrior** fights up close and is tough: Cleave, Thunder Clap and Whirlwind, with Bloodthirst and Berserker Rage.
+
+Levels 1 and 2 are survival rounds, and level 3 ends in a boss. Beating it teaches the class a new spell (Blizzard or Rend) and opens endless mode. Every level starts with one spell. Each class keeps its own progress, for the whole account.
 
 Polestar's flight card doesn't list it yet. To open it, type this in chat, or put it in a macro:
 
