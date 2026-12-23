@@ -31,6 +31,18 @@ Your level is saved per character.
 
 Falling blocks, the modern way: a ghost piece, Next and Hold, wall kicks, combos and back-to-back bonuses. It speeds up every ten lines. Tetris also plays with a gamepad. Your run and your best score are kept for the whole account, so you can carry on with another character on the next flight.
 
+### Starswarm, by combine-with-salt (first version, in testing)
+
+A three-minute survivors game. You only move: your weapons fire on their own while the swarm closes in. Pick up gems to level up and choose one of three upgrades: star bolts, moons, nova, swiftness, magnet or vigor. Your run and your best are kept for the whole account.
+
+Polestar's flight card doesn't list it yet. To open it, type this in chat, or put it in a macro:
+
+```
+/run C_AddOns.LoadAddOn("Polestar_Arcade") SlashCmdList.POLESTARSTARSWARM("")
+```
+
+Once it's loaded, `/starswarm` opens it too. Move with the arrows or your WoW movement keys, pick with 1, 2 and 3, pause with P, and press Esc to save and close.
+
 ## Install
 
 Install [Polestar](https://github.com/Polestar-Guides/polestar) first. Then get Polestar Arcade one of three ways:
@@ -116,4 +128,5 @@ The addon is this repository's root: `Polestar_Arcade.toc`, the Freedoom engine 
 
 - **Checks:** every push runs `luac5.1 -p` on all Lua files, checks that every file the TOC lists exists, and test-builds the zip (`.github/workflows/ci.yml`).
 - **Releases:** set `## Version` in the TOC, add that version's section to `CHANGELOG.md`, and push the tag `v<version>`. `.github/workflows/release.yml` builds `Polestar_Arcade-<version>.zip` with its `SHA256SUMS` and publishes the GitHub release. It also uploads to CurseForge when the `CF_API_TOKEN` secret and the `CF_PROJECT_ID` variable are set.
+- **Starswarm:** `lua5.1 tools/test_starswarm.lua` plays its rules outside WoW, and `python3 tools/starswarm_media.py` redraws its sprites (needs Pillow).
 - **Rebuilding Freedoom's assets** is only needed to change the levels. Everything the game needs is committed. The Python scripts in `tools/` (`build_assets.py`, then `subset.py`) turn Freedoom Phase 1's `freedoom1.wad` (0.13.0) and id Software's `linuxdoom-1.10` tables into `data/`, `maps/`, `tex/` and `snd/`.

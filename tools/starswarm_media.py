@@ -1,0 +1,100 @@
+#!/usr/bin/env python3
+"""Draws Starswarm's sprites into games/starswarm/Media (needs Pillow).
+
+White and grey shapes on transparent: Window.lua gives each its colour.
+"""
+
+import math
+import os
+
+from PIL import Image, ImageDraw
+
+OUT = os.path.join(os.path.dirname(__file__), "..", "games", "starswarm", "Media")
+SIZE, OVER = 64, 8
+WHITE, SHADE, DARK = (255, 255, 255, 255), (185, 185, 185, 255), (25, 20, 40, 255)
+
+
+def points(*xy):
+    return [(x * OVER, y * OVER) for x, y in xy]
+
+
+def mirror(*xy):
+    """The left half's outline, closed by its mirror image."""
+    return points(*xy, *[(SIZE - x, y) for x, y in reversed(xy)])
+
+
+def dot(d, x, y, r, fill):
+    d.ellipse([(x - r) * OVER, (y - r) * OVER, (x + r) * OVER, (y + r) * OVER], fill=fill)
+
+
+def star(d):
+    def outline(outer, inner):
+        return points(*[
+            (32 + math.sin(i * math.pi / 5) * (inner if i % 2 else outer),
+             34 - math.cos(i * math.pi / 5) * (inner if i % 2 else outer))
+            for i in range(10)
+        ])
+    d.polygon(outline(30, 14), fill=SHADE)
+    d.polygon(outline(23, 11), fill=WHITE)
+
+
+def bat(d):
+    d.polygon(mirror((32, 26), (26, 16), (24, 26), (14, 16), (2, 20), (6, 36), (14, 33), (20, 42), (26, 38), (32, 50)), fill=SHADE)
+    dot(d, 32, 32, 10, WHITE)
+    dot(d, 28, 31, 2.5, DARK)
+    dot(d, 36, 31, 2.5, DARK)
+
+
+def ghoul(d):
+    dot(d, 32, 28, 22, WHITE)
+    d.polygon(points((10, 28), (54, 28), (54, 58), (46, 50), (39, 58), (32, 50), (25, 58), (18, 50), (10, 58)), fill=WHITE)
+    dot(d, 24, 27, 5, DARK)
+    dot(d, 40, 27, 5, DARK)
+
+
+def brute(d):
+    d.polygon(mirror((22, 14), (8, 2), (12, 24)), fill=SHADE)
+    dot(d, 32, 35, 25, SHADE)
+    dot(d, 32, 37, 21, WHITE)
+    d.polygon(points((17, 26), (29, 33), (19, 37)), fill=DARK)
+    d.polygon(points((47, 26), (35, 33), (45, 37)), fill=DARK)
+    d.polygon(points((20, 46), (26, 43), (32, 46), (38, 43), (44, 46), (32, 52)), fill=DARK)
+
+
+def gem(d):
+    d.polygon(points((32, 2), (54, 32), (32, 62), (10, 32)), fill=SHADE)
+    d.polygon(points((32, 2), (32, 62), (10, 32)), fill=WHITE)
+
+
+def bolt(d):
+    dot(d, 32, 32, 30, (255, 255, 255, 110))
+    dot(d, 32, 32, 20, WHITE)
+
+
+def moon(d):
+    dot(d, 32, 32, 28, WHITE)
+    dot(d, 22, 24, 6, SHADE)
+    dot(d, 41, 36, 8, SHADE)
+    dot(d, 26, 46, 4, SHADE)
+
+
+def ring(d):
+    dot(d, 128, 128, 127, (255, 255, 255, 40))
+    d.ellipse([OVER, OVER, 255 * OVER, 255 * OVER], outline=WHITE, width=6 * OVER)
+
+
+SPRITES = {"star": star, "bat": bat, "ghoul": ghoul, "brute": brute, "gem": gem, "dot": bolt, "moon": moon, "ring": ring}
+
+
+def main():
+    os.makedirs(OUT, exist_ok=True)
+    for name, paint in SPRITES.items():
+        size = 256 if name == "ring" else SIZE
+        # Clear white, not clear black: the edges would darken as the picture is scaled down.
+        img = Image.new("RGBA", (size * OVER, size * OVER), (255, 255, 255, 0))
+        paint(ImageDraw.Draw(img))
+        img.resize((size, size), Image.BOX).save(os.path.join(OUT, name + ".tga"), compression="tga_rle")
+
+
+if __name__ == "__main__":
+    main()

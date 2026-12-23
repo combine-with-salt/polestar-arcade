@@ -8,6 +8,9 @@ credits and licence:
   `games/skyjewels/` and its `CREDITS.md` (GPL, version 3, as Polestar).
 - **Tetris by beemerwt**, a falling-block game written for Polestar:
   `games/tetris/` and its `LICENSE` (GPL, version 3, as Polestar).
+- **Starswarm by combine-with-salt**, a survivors game written for Polestar:
+  `games/starswarm/` (GPL, version 3: `LICENSE-GPL-3.0.txt`). Its sprites are
+  drawn by `tools/starswarm_media.py`.
 
 ## Freedoom Arcade
 
