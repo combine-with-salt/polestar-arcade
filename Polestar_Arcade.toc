@@ -55,7 +55,14 @@ games\skyjewels\SkyJewelsBoard.lua
 games\skyjewels\SkyJewels.lua
 games\tetris\Engine.lua
 games\tetris\Window.lua
-games\starswarm\Classes.lua
-games\starswarm\Dungeons.lua
+games\starswarm\Data.lua
+games\starswarm\classes\Mage.lua
+games\starswarm\classes\Warrior.lua
+games\starswarm\classes\ComingSoon.lua
+games\starswarm\dungeons\Common.lua
+games\starswarm\dungeons\BatRoost.lua
+games\starswarm\dungeons\BoneCrypt.lua
+games\starswarm\dungeons\EmberPit.lua
+games\starswarm\dungeons\Endless.lua
 games\starswarm\Engine.lua
 games\starswarm\Window.lua

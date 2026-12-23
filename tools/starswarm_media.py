@@ -71,6 +71,13 @@ def skull(d):
         d.rectangle([(x - 1) * OVER, 50 * OVER, (x + 1) * OVER, 58 * OVER], fill=DARK)
 
 
+def eye(d):
+    d.polygon(mirror((32, 6), (14, 18), (2, 32), (14, 46), (32, 58)), fill=SHADE)
+    dot(d, 32, 32, 19, WHITE)
+    dot(d, 32, 32, 11, DARK)
+    dot(d, 28, 28, 3.5, WHITE)
+
+
 def gem(d):
     d.polygon(points((32, 2), (54, 32), (32, 62), (10, 32)), fill=SHADE)
     d.polygon(points((32, 2), (32, 62), (10, 32)), fill=WHITE)
@@ -118,7 +125,7 @@ def shard(d):
 
 
 BIG = {"ring", "fan", "giantbat", "giantskull", "giantbrute"}
-SPRITES = {"star": star, "bat": bat, "ghoul": ghoul, "brute": brute, "gem": gem, "dot": bolt, "ring": ring, "fan": fan, "skull": skull,
+SPRITES = {"star": star, "bat": bat, "ghoul": ghoul, "brute": brute, "gem": gem, "dot": bolt, "ring": ring, "fan": fan, "skull": skull, "eye": eye,
            "giantbat": giant(bat), "giantskull": giant(skull), "giantbrute": giant(brute),
            "blade": blade, "drop": drop, "shard": shard}
 

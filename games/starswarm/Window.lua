@@ -10,6 +10,11 @@ local ns = Polestar
 local Engine, L = game.Starswarm, ns.L
 local Classes, Spells, Dungeons = game.StarswarmClasses, game.StarswarmSpells, game.StarswarmDungeons
 
+local Playable = {}
+for _, class in ipairs(Classes) do
+	if not class.soon then Playable[#Playable + 1] = class end
+end
+
 local ID, COMMAND = "starswarm", "/starswarm"
 local PAD, TOP, STRIP = 16, 70, 58
 local WIDTH, HEIGHT = Engine.WIDTH + 2 * PAD, Engine.HEIGHT + TOP + STRIP
@@ -19,6 +24,7 @@ local media = "Interface\\AddOns\\" .. ADDON .. "\\games\\starswarm\\Media\\"
 
 local Starswarm = {}
 local db, run, frame
+local picking -- the class whose dungeons are on screen, if any
 local learned -- the spell the run that just ended unlocked, if it did
 local sprites, held, keymap = {}, {}, {}
 local watchIn, wasFlying, landingSeen = 0, false, false
@@ -34,6 +40,7 @@ local LOOKS = {
 	shard = { "shard", 1, 18, { 0.85, 0.95, 1 } },
 	strike = { "blade", 1 },
 	shot = { "dot", 2 },
+	bolt = { "dot", 4 },
 	blade = { "blade", 3, 34, { 0.95, 0.95, 1 } },
 }
 for id, mob in pairs(game.StarswarmMobs) do LOOKS[id] = { mob.look, -3, mob.size, mob.color } end
@@ -55,8 +62,11 @@ local WORDS = {
 	radius = { L["Radius"], "%.0f" },
 	width = { L["Width"], "%.0f" },
 	finish = { L["Kills below"], L["%d%% health"] },
-	freeze = { L["Freezes for"], L["%.1f s"] },
-	slow = { L["Slows for"], L["%.1f s"] },
+	slowed = { L["Slows by"], "%.0f%%" },
+	for_frozen = { L["Freezes for"], L["%.1f s"] },
+	for_slowed = { L["Slows for"], L["%.1f s"] },
+	for_bleeding = { L["Bleeds for"], L["%.1f s"] },
+	for_burning = { L["Burns for"], L["%.1f s"] },
 	lasts = { L["Lasts"], L["%.1f s"] },
 	pull = { L["Gem reach"], "%d" },
 	speed = { L["Speed"], "+%.0f%%" },
@@ -104,7 +114,8 @@ local function showStats(owner, classId, id, rank, locked)
 	local lines = { what.note }
 	for _, stat in ipairs(Engine.Stats(classId, id, math.max(1, rank))) do
 		local word, form = unpack(WORDS[stat[1]])
-		lines[#lines + 1] = { left = word, right = form:format(stat[2]) }
+		-- 0: what only rank 5 does.
+		if stat[2] ~= 0 then lines[#lines + 1] = { left = word, right = form:format(stat[2]) } end
 	end
 	local mastery = what.mastery
 	if mastery then
@@ -129,7 +140,7 @@ local function readSaved()
 	db.run = nil -- before there were dungeons
 	if type(db.classes) ~= "table" then db.classes = {} end
 	if type(db.runs) ~= "table" then db.runs = {} end
-	for _, class in ipairs(Classes) do
+	for _, class in ipairs(Playable) do
 		local c = db.classes[class.id]
 		if type(c) ~= "table" then c = {}; db.classes[class.id] = c end
 		if type(c.cleared) ~= "table" then c.cleared = {} end
@@ -146,7 +157,7 @@ local function readSaved()
 			if r.over then Engine.Retry(r) end
 		end
 	end
-	run = Engine.CLASSES[db.last or ""] and db.runs[db.last] or nil
+	run = db.classes[db.last or ""] and db.runs[db.last] or nil
 end
 
 -- The saved variables are there once the client says this folder is loaded, after its files ran.
@@ -175,6 +186,26 @@ local function upNext(classId)
 		if db.classes[classId].cleared[d.id] == nil and isOpen(classId, i) then return d end
 	end
 	return Dungeons[#Dungeons]
+end
+
+-- How many dungeons with a boss, and spells, there are; and how many of them the class has.
+local function unlocks(classId)
+	local bosses, beaten, spells, known = 0, 0, 0, 0
+	for _, d in ipairs(Dungeons) do
+		if not d.endless then
+			bosses, beaten = bosses + 1, beaten + (db.classes[classId].cleared[d.id] and 1 or 0)
+		end
+	end
+	for _, id in ipairs(Engine.CLASSES[classId].spells) do spells, known = spells + 1, known + (knows(classId, id) and 1 or 0) end
+	return beaten, bosses, known, spells
+end
+
+-- Has any class beaten a dungeon? Until then there is nothing to choose.
+local function beatenAny()
+	for _, class in ipairs(Playable) do
+		if next(db.classes[class.id].cleared) then return true end
+	end
+	return false
 end
 
 -- The run is over. A death in a dungeon is not the end of it: the run stays, and go() plays on.
@@ -293,7 +324,14 @@ local function drawArena()
 		end
 	end
 	for _, g in ipairs(run.gems) do draw("gem", g.x, g.y) end
-	for _, e in ipairs(run.enemies) do drawEnemy(e) end
+	for _, e in ipairs(run.enemies) do
+		drawEnemy(e)
+		-- About to shoot: a ring closes on it.
+		if e.aimIn then
+			local kind = Engine.ENEMIES[e.kind]
+			drawSpell("ring", e.x, e.y, kind.r + 4 + 22 * e.aimIn / kind.shoot.aim, nil, 0.9)
+		end
+	end
 	for _, s in ipairs(run.shots) do
 		local spell = Spells[s.spell]
 		local c, tex = spell.color, draw("shot", s.x, s.y)
@@ -302,6 +340,12 @@ local function drawArena()
 		tex:SetVertexColor(c[1], c[2], c[3])
 	end
 	Engine.EachBlade(run, drawBlade)
+	for _, b in ipairs(run.bolts or {}) do
+		local tex = draw("bolt", b.x, b.y)
+		local size = Engine.ENEMIES[b.kind].shoot.size * 2 + 4
+		tex:SetSize(size, size)
+		tex:SetVertexColor(WARNING[1], WARNING[2], WARNING[3])
+	end
 end
 
 local function render()
@@ -368,8 +412,9 @@ local function strip()
 	local n = 0
 	local function show(id)
 		if (run.ranks[id] or 0) == 0 then return end
+		local slot = frame.Strip[n + 1]
+		if not slot then return end
 		n = n + 1
-		local slot = frame.Strip[n]
 		slot:Set(run.class, id, run.ranks[id])
 		slot.Rank:SetText(run.ranks[id])
 		-- Gold: mastered.
@@ -385,6 +430,7 @@ local function strip()
 	show("swift")
 	show("magnet")
 	for i = n + 1, #frame.Strip do frame.Strip[i]:Hide() end
+	frame.Upgrades:SetText(L["Upgrades %d / %d"]:format(Engine.Upgrades(run)))
 end
 
 -- What the panel over the arena says when nothing is being picked: title, text, button.
@@ -396,20 +442,20 @@ local function message()
 	elseif run.won then
 		local text = L["%s cleared in %s with %d kills"]:format(d.name, clock(run.total), run.kills)
 		if learned then
-			text = L["New spell: %s\n%s\nIt is in your first pick of the next dungeon."]:format(Spells[learned].name, Spells[learned].note)
+			text = L["New spell: %s\n%s"]:format(Spells[learned].name, Spells[learned].note)
 		end
 		return L["%s beaten!"]:format(boss), text, L["Play %s"]:format(upNext(run.class).name)
 	elseif run.over then
-		return L["The swarm got you"], L["You keep every upgrade. Floor %d begins again."]:format(run.floor), L["Fight on"]
+		return L["The swarm got you"], L["Back to the start of floor %d."]:format(run.floor), L["Fight on"]
 	elseif run.cleared then
 		return L["Floor %d cleared"]:format(run.floor - 1),
-			(run.healed > 0 and L["You heal %d health.\n"]:format(run.healed) or "") .. L["Your progress is saved."], L["To floor %d of %d"]:format(run.floor, #d.floors)
+			(run.healed > 0 and L["+%d health"]:format(run.healed) .. "\n" or "") .. L["Progress saved"], L["Floor %d of %d"]:format(run.floor, #d.floors)
 	elseif run.total > 0 then
-		return L["Paused"], L["Your run is saved. Move to go on."], L["Resume"]
+		return L["Paused"], "", L["Resume"]
 	elseif d.endless then
-		return d.name, L["Stay alive as long as you can."], L["Start"]
+		return d.name, "", L["Start"]
 	end
-	return d.name, L["Dungeon level %d\nSurvive %d floors, then beat the %s."]:format(d.level, #d.floors, boss), L["Start"]
+	return d.name, L["Dungeon level %d"]:format(d.level), L["Start"]
 end
 
 -- A pick, written like the tooltip: what it is, its numbers, and in green what changes. Returns the height it needs.
@@ -471,6 +517,7 @@ local function panel()
 	end
 	p.Go:SetShown(not choosing)
 	p.Home:SetShown(not choosing)
+	p.Again:SetShown(not choosing and not run.won and not run.cleared and run.floor > 1)
 	p.Text:SetShown(not choosing)
 	p.Title:ClearAllPoints()
 	p.Title:SetPoint("TOP", p, "TOP", 0, choosing and -14 or -100)
@@ -480,42 +527,71 @@ local function panel()
 	p.Slots:SetShown(choosing or false)
 	if choosing then
 		p.Title:SetText(L["Pick one"])
-		p.Slots:SetText(L["Spells: %d of %d"]:format(Engine.Spells(run), Engine.MAX_SPELLS))
+		local have, most = Engine.Upgrades(run)
+		p.Slots:SetText(L["Upgrades %d / %d     Spells %d / %d"]:format(have, most, Engine.Spells(run), Engine.MAX_SPELLS))
 	else
 		local title, text, button = message()
 		p.Title:SetText(title)
 		p.Text:SetText(text)
 		W.SetButtonText(p.Go, button)
+		W.SetButtonText(p.Home, beatenAny() and L["Dungeons"] or L["Classes"])
 	end
 end
 
--- The class screen: each class's dungeons, spells and its button.
+-- The class screen: what each class has unlocked, and the run it is in.
 local function home()
-	local W = ns.Widgets
-	for _, class in ipairs(Classes) do
-		local card, c, saved = frame.Cards[class.id], db.classes[class.id], db.runs[class.id]
-		for i, tile in ipairs(card.Dungeons) do tile:SetAlpha(isOpen(class.id, i) and 1 or 0.4) end
-		for i, slot in ipairs(card.Spells) do slot:Set(class.id, class.spells[i], 0, not knows(class.id, class.spells[i])) end
-		-- The dungeon that teaches the next "?".
-		local text = L["Spells"]
-		for _, d in ipairs(Dungeons) do
-			local teaches
-			for _, id in ipairs(class.spells) do teaches = teaches or Spells[id].unlock == d.id and not knows(class.id, id) end
-			if teaches then
-				text = L["Spells   (next: clear %s, level %d)"]:format(d.name, d.level)
-				break
-			end
-		end
-		card.Next:SetText(text)
-		card.Best:SetText(c.best > 0 and L["Endless best: %s"]:format(clock(c.best)) or "")
-		W.SetButtonText(card.Play, saved and L["Continue %s"]:format(Engine.DUNGEONS[saved.dungeon].name) or L["Play %s"]:format(upNext(class.id).name))
+	for _, class in ipairs(Playable) do
+		local tile, saved = frame.Classes[class.id], db.runs[class.id]
+		local beaten, bosses, known, spells = unlocks(class.id)
+		tile.Spells:SetText(L["Spells %d / %d"]:format(known, spells))
+		tile.Beaten:SetText(L["Dungeons %d / %d"]:format(beaten, bosses))
+		tile.Run:SetText(saved and L["%s, floor %d"]:format(Engine.DUNGEONS[saved.dungeon].name, saved.floor) or "")
 	end
+end
+
+-- The spell a class learns in a dungeon.
+local function reward(class, dungeon)
+	for _, id in ipairs(class.spells) do
+		if Spells[id].unlock == dungeon.id then return id end
+	end
+end
+
+-- The dungeon screen of the class in `picking`.
+local function dungeons()
+	local page, class = frame.Pick, Engine.CLASSES[picking]
+	local c, saved = db.classes[picking], db.runs[picking]
+	page.Icon:SetTexture(class.icon)
+	page.Name:SetText(class.name)
+	page.Name:SetTextColor(unpack(class.color))
+	page.Feel:SetText(class.feel)
+	for i, row in ipairs(page.Rows) do
+		local d = Dungeons[i]
+		local best = d.endless and c.best or c.cleared[d.id] or 0
+		row:SetAlpha(isOpen(picking, i) and 1 or 0.4)
+		row.Best:SetText(best > 0 and L["Best %s"]:format(clock(best)) or "")
+		local here = saved and saved.dungeon == d.id
+		row.State:SetText(here and (d.endless and L["Continue"] or L["Continue floor %d"]:format(saved.floor)) or "")
+		local spell = reward(class, d)
+		row.Reward:SetShown(spell ~= nil)
+		if spell then row.Reward:Set(picking, spell, 0, not knows(picking, spell)) end
+	end
+	for i, slot in ipairs(page.Spells) do
+		local id = class.spells[i]
+		slot:SetShown(id ~= nil)
+		if id then slot:Set(picking, id, 0, not knows(picking, id)) end
+	end
+	page.Always[1]:Set(picking, "armor", 0)
+	page.Always[2]:Set(picking, "swift", 0)
 end
 
 local function refresh()
 	frame.Game:SetShown(run ~= nil)
-	frame.Home:SetShown(run == nil)
-	if not run then home(); return end
+	frame.Home:SetShown(not run and not picking)
+	frame.Pick:SetShown(not run and picking ~= nil)
+	if not run then
+		if picking then dungeons() else home() end
+		return
+	end
 	frame.Player:SetVertexColor(unpack(Engine.CLASSES[run.class].color))
 	render()
 	strip()
@@ -574,9 +650,23 @@ local function play(classId, dungeonId)
 	show(r)
 end
 
--- A class's button: its run, or its next dungeon.
+local function openPage(classId)
+	picking = classId
+	refresh()
+end
+
+-- A class is chosen: on to its dungeons; before the first boss is beaten, straight into the first one.
 local function enter(classId)
-	if db.runs[classId] then show(db.runs[classId]) else play(classId, upNext(classId).id) end
+	if beatenAny() then openPage(classId)
+	elseif db.runs[classId] then show(db.runs[classId])
+	else play(classId, upNext(classId).id) end
+end
+
+-- A dungeon is chosen: the run in it, or a new one.
+local function enterDungeon(i)
+	if not (Dungeons[i] and isOpen(picking, i)) then return end
+	local saved = db.runs[picking]
+	if saved and saved.dungeon == Dungeons[i].id then show(saved) else play(picking, Dungeons[i].id) end
 end
 
 -- The panel's first button: start, resume, fight on or the next dungeon, whichever it shows.
@@ -590,8 +680,12 @@ local function go()
 	refresh()
 end
 
--- Back to the classes; a run that isn't over waits there.
+-- The dungeon from its first floor, for a run that has gone wrong.
+local function again() play(run.class, run.dungeon) end
+
+-- Back to the dungeons, or to the classes while there is only one; a run that isn't over waits there.
 local function leave()
+	picking = beatenAny() and run.class or nil
 	if run.over and not run.won and db.runs[run.class] then Engine.Retry(run) end
 	show(nil)
 end
@@ -604,7 +698,7 @@ end
 
 local function choose(n)
 	if not run then
-		if Classes[n] then enter(Classes[n].id) end
+		if picking then enterDungeon(n) elseif Playable[n] then enter(Playable[n].id) end
 	elseif not run.paused and not run.over and Engine.Choose(run, n) then
 		refresh()
 	end
@@ -728,13 +822,12 @@ local function showDungeon(tile, classId, i)
 	if d.boss then
 		lines[#lines + 1] = L["%d floors, then the %s"]:format(#d.floors, Engine.ENEMIES[d.boss].name)
 	else
-		lines[#lines + 1] = L["Stay alive as long as you can."]
+		lines[#lines + 1] = L["No end, no boss"]
 	end
 	lines[#lines + 1] = L["Mobs: %s"]:format(table.concat(names, ", "))
-	for _, id in ipairs(Engine.CLASSES[classId].spells) do
-		if Spells[id].unlock == d.id then
-			lines[#lines + 1] = knows(classId, id) and L["Taught you %s"]:format(Spells[id].name) or { L["The boss teaches a new spell"], 0.5, 0.88, 0.54 }
-		end
+	local spell = reward(Engine.CLASSES[classId], d)
+	if spell then
+		lines[#lines + 1] = knows(classId, spell) and L["Taught you %s"]:format(Spells[spell].name) or { L["The boss teaches a new spell"], 0.5, 0.88, 0.54 }
 	end
 	local best = d.endless and c.best or c.cleared[d.id] or 0
 	if best > 0 then lines[#lines + 1] = L["Best: %s"]:format(clock(best)) end
@@ -745,59 +838,98 @@ local function showDungeon(tile, classId, i)
 	ns.Widgets.Tip(tile, dungeonName(d), lines)
 end
 
-local function buildCard(parent, class, x)
+-- A button with its own content, lit under the mouse: a class, a dungeon, a pick.
+local function makePlate(parent, width, onClick)
+	local W, Theme = ns.Widgets, ns.Theme
+	local plate = CreateFrame("Button", nil, parent)
+	plate:SetWidth(width)
+	W.Color(W.Fill(plate, "menuBg"), "menuBg")
+	local function edge(lit)
+		local r, g, b = Theme.Color(lit and "accent" or "text")
+		Theme.Border(plate, r, g, b, lit and 1 or 0.2)
+	end
+	edge(false)
+	plate:SetScript("OnEnter", function() edge(true) end)
+	plate:SetScript("OnLeave", function() edge(false) end)
+	plate:SetScript("OnHide", function() edge(false) end)
+	plate:SetScript("OnClick", function() ns.SafeCall(onClick) end)
+	plate.Edge = edge
+	return plate
+end
+
+local function label(parent, role, color, point, x, y)
+	local text = ns.Widgets.Text(parent, role, color)
+	text:SetPoint(point, parent, point, x, y)
+	return text
+end
+
+-- Every class of WoW: Forever, three in a row.
+local TILE, TILE_HEIGHT, TILE_GAP = 180, 138, 10
+local function buildClass(parent, class, i)
+	local tile = makePlate(parent, TILE, function()
+		if not class.soon then enter(class.id) end
+	end)
+	tile:SetHeight(TILE_HEIGHT)
+	tile:SetPoint("TOPLEFT", parent, "TOPLEFT", PAD + (i - 1) % 3 * (TILE + TILE_GAP), -48 - math.floor((i - 1) / 3) * (TILE_HEIGHT + TILE_GAP))
+	local icon = makeIcon(tile, 40)
+	icon:SetPoint("TOPLEFT", tile, "TOPLEFT", 12, -12)
+	icon:SetTexture(class.icon)
+	local name = label(tile, "heading", "text", "TOPLEFT", 62, -24)
+	name:SetText(class.name)
+	name:SetTextColor(unpack(class.color))
+	if class.soon then
+		icon:SetDesaturated(true)
+		tile:SetAlpha(0.45)
+		tile:EnableMouse(false)
+		label(tile, "note", "textDim", "TOPLEFT", 12, -66):SetText(L["Coming soon"])
+	else
+		tile.Spells = label(tile, "note", "text", "TOPLEFT", 12, -66)
+		tile.Beaten = label(tile, "note", "text", "TOPLEFT", 12, -84)
+		tile.Run = label(tile, "note", "accent", "TOPLEFT", 12, -110)
+	end
+	return tile
+end
+
+-- The dungeons of the class in `picking`, with what it can cast.
+local ROW, ROW_GAP = 42, 6
+local function buildPick(f)
 	local W = ns.Widgets
-	local r, g, b = unpack(class.color)
-	local card = CreateFrame("Frame", nil, parent)
-	card:SetSize(272, 340)
-	card:SetPoint("TOPLEFT", parent, "TOPLEFT", x, -92)
-	W.Color(W.Fill(card, "panelAlt"), "panelAlt", 0.9)
-	local star = card:CreateTexture(nil, "ARTWORK")
-	star:SetTexture(media .. "star")
-	star:SetVertexColor(r, g, b)
-	star:SetSize(42, 42)
-	star:SetPoint("TOPLEFT", card, "TOPLEFT", 16, -12)
-	local function label(role, color, y, text, left)
-		local t = W.Text(card, role, color)
-		t:SetPoint("TOPLEFT", card, "TOPLEFT", left or 16, -y)
-		if text then t:SetText(text) end
-		return t
-	end
-	label("title", "title", 14, class.name, 68)
-	label("note", "textDim", 38, class.feel, 68)
-	label("note", "textDim", 66, L["Dungeons"])
-	card.Dungeons = {}
+	local page = CreateFrame("Frame", nil, f)
+	page:SetAllPoints(f)
+	page.Icon = makeIcon(page, 36)
+	page.Icon:SetPoint("TOPLEFT", page, "TOPLEFT", PAD, -46)
+	page.Name = label(page, "heading", "text", "TOPLEFT", PAD + 46, -48)
+	page.Feel = label(page, "note", "textDim", "TOPLEFT", PAD + 46, -68)
+	page.Back = W.Button(page, L["Classes"], function() openPage(nil) end, { height = 26 })
+	page.Back:SetPoint("TOPRIGHT", page, "TOPRIGHT", -PAD, -52)
+	page.Rows = {}
 	for i, d in ipairs(Dungeons) do
-		local tile = W.Button(card, d.endless and d.name or L["%d  %s"]:format(d.level, d.name), function()
-			if not isOpen(class.id, i) then return end
-			local saved = db.runs[class.id]
-			if saved and saved.dungeon == d.id then enter(class.id) else play(class.id, d.id) end
-		end, { height = 26, width = 118 })
-		tile:SetPoint("TOPLEFT", card, "TOPLEFT", 16 + (i - 1) % 2 * 122, -84 - math.floor((i - 1) / 2) * 30)
-		tile:SetScript("OnEnter", function(self) showDungeon(self, class.id, i) end)
-		tile:SetScript("OnLeave", function(self) W.HideTooltip(self) end)
-		card.Dungeons[i] = tile
+		local row = makePlate(page, Engine.WIDTH, function() enterDungeon(i) end)
+		row:SetHeight(ROW)
+		row:SetPoint("TOPLEFT", page, "TOPLEFT", PAD, -94 - (i - 1) * (ROW + ROW_GAP))
+		row:SetScript("OnEnter", function(self) self.Edge(true); showDungeon(self, picking, i) end)
+		row:SetScript("OnLeave", function(self) self.Edge(false); W.HideTooltip(self) end)
+		label(row, "heading", "textDim", "LEFT", 14, 0):SetText(d.level)
+		label(row, "label", "text", "LEFT", 42, 0):SetText(d.name)
+		label(row, "note", "textDim", "LEFT", 170, 0):SetText(d.boss and Engine.ENEMIES[d.boss].name or "")
+		row.Best = label(row, "note", "textDim", "LEFT", 290, 0)
+		row.State = label(row, "note", "accent", "RIGHT", -52, 0)
+		row.Reward = makeSlot(row, 28)
+		row.Reward:SetPoint("RIGHT", row, "RIGHT", -10, 0)
+		page.Rows[i] = row
 	end
-	card.Next = label("note", "textDim", 176)
-	card.Spells = {}
-	local step = math.min(41, 246 / #class.spells)
-	for i = 1, #class.spells do
-		local slot = makeSlot(card, math.min(34, step - 4))
-		slot:SetPoint("TOPLEFT", card, "TOPLEFT", 16 + (i - 1) * step, -194)
-		card.Spells[i] = slot
+	page.Spells, page.Always = {}, {}
+	local most = 0
+	for _, class in ipairs(Playable) do most = math.max(most, #class.spells) end
+	for i = 1, most do
+		page.Spells[i] = makeSlot(page, 34)
+		page.Spells[i]:SetPoint("BOTTOMLEFT", page, "BOTTOMLEFT", PAD + (i - 1) * 42, 34)
 	end
-	card.Always = {}
-	for i, id in ipairs({ "armor", "swift" }) do
-		local slot = makeSlot(card, 22)
-		slot:SetPoint("TOPLEFT", card, "TOPLEFT", 16 + (i - 1) * 122, -238)
-		slot:Set(class.id, id, 0)
-		label("note", "text", 243, class[id].name, 44 + (i - 1) * 122)
-		card.Always[i] = slot
+	for i = 1, 2 do
+		page.Always[i] = makeSlot(page, 34)
+		page.Always[i]:SetPoint("BOTTOMRIGHT", page, "BOTTOMRIGHT", -PAD - (2 - i) * 42, 34)
 	end
-	card.Best = label("note", "textDim", 268)
-	card.Play = W.Button(card, "", function() enter(class.id) end, { primary = true, height = 34, width = 240 })
-	card.Play:SetPoint("BOTTOM", card, "BOTTOM", 0, 16)
-	return card
+	return page
 end
 
 local function build()
@@ -826,22 +958,11 @@ local function build()
 	local close = W.IconButton(f, "close", 24, L["Close"], function() Starswarm.Close() end)
 	close:SetPoint("TOPRIGHT", f, "TOPRIGHT", -12, -9)
 
-	-- The class screen.
 	f.Home = CreateFrame("Frame", nil, f)
 	f.Home:SetAllPoints(f)
-	local heading = W.Text(f.Home, "display", "title")
-	heading:SetPoint("TOP", f.Home, "TOP", 0, -50)
-	heading:SetText(L["Choose your class"])
-	f.Cards = {}
-	for i, class in ipairs(Classes) do
-		f.Cards[class.id] = buildCard(f.Home, class, PAD + (i - 1) * 288)
-	end
-	local rules = W.Text(f.Home, "note", "text")
-	rules:SetPoint("BOTTOM", f.Home, "BOTTOM", 0, 40)
-	rules:SetText(L["You only move: your spells cast themselves. Hold up to %d, and take them to rank 5."]:format(Engine.MAX_SPELLS))
-	local help = W.Text(f.Home, "note", "textDim")
-	help:SetPoint("BOTTOM", f.Home, "BOTTOM", 0, 18)
-	help:SetText(L["Arrows or your movement keys: move   |   1 2 3: pick   |   P: pause   |   Esc: save and close"])
+	f.Classes = {}
+	for i, class in ipairs(Classes) do f.Classes[class.id] = buildClass(f.Home, class, i) end
+	f.Pick = buildPick(f)
 
 	-- The game.
 	local g = CreateFrame("Frame", nil, f)
@@ -900,15 +1021,16 @@ local function build()
 
 	f.XP = makeBar(g, Engine.WIDTH, 5, 0.35, 0.85, 1, "TOPLEFT", arena, "BOTTOMLEFT", 0, -4)
 	f.Strip = {}
-	local most = 0
-	for _, class in ipairs(Classes) do most = math.max(most, #class.spells) end
-	for i = 1, most + 3 do
+	for i = 1, Engine.MAX_SPELLS + 3 do
 		local pic = makeSlot(g, 30)
-		pic:SetPoint("TOPLEFT", arena, "BOTTOMLEFT", (i - 1) * math.min(56, Engine.WIDTH / (most + 3)), -17)
+		pic:SetPoint("TOPLEFT", arena, "BOTTOMLEFT", (i - 1) * 56, -17)
 		pic.Rank = W.Text(pic, "label", "text")
 		pic.Rank:SetPoint("LEFT", pic, "RIGHT", 5, 0)
 		f.Strip[i] = pic
 	end
+
+	f.Upgrades = W.Text(g, "label", "text")
+	f.Upgrades:SetPoint("RIGHT", arena, "BOTTOMRIGHT", 0, -32)
 
 	local p = CreateFrame("Frame", nil, arena)
 	p:SetAllPoints(arena)
@@ -929,22 +1051,13 @@ local function build()
 	p.Text:SetPoint("TOP", p.Title, "BOTTOM", 0, -14)
 	p.Go = W.Button(p, "", go, { primary = true, height = 32 })
 	p.Go:SetPoint("TOP", p.Text, "BOTTOM", 0, -20)
-	p.Home = W.Button(p, L["Classes and dungeons"], leave, { height = 26 })
+	p.Home = W.Button(p, L["Dungeons"], leave, { height = 26 })
 	p.Home:SetPoint("TOP", p.Go, "BOTTOM", 0, -12)
+	p.Again = W.Button(p, L["Restart dungeon"], again, { height = 26 })
+	p.Again:SetPoint("TOP", p.Home, "BOTTOM", 0, -8)
 	p.Choices = {}
 	for i = 1, 3 do
-		local b = CreateFrame("Button", nil, p)
-		b:SetWidth(CARD)
-		W.Color(W.Fill(b, "menuBg"), "menuBg")
-		local function edge(lit)
-			local cr, cg, cb = Theme.Color(lit and "accent" or "text")
-			Theme.Border(b, cr, cg, cb, lit and 1 or 0.2)
-		end
-		edge(false)
-		b:SetScript("OnEnter", function() edge(true) end)
-		b:SetScript("OnLeave", function() edge(false) end)
-		b:SetScript("OnHide", function() edge(false) end)
-		b:SetScript("OnClick", function() ns.SafeCall(choose, i) end)
+		local b = makePlate(p, CARD, function() choose(i) end)
 		b.Pic = makeSlot(b, 36)
 		b.Pic:EnableMouse(false) -- the card says it all, and is the button
 		b.Pic:SetPoint("TOPLEFT", b, "TOPLEFT", 10, -12)
